@@ -383,25 +383,22 @@
               ],
               tileSize: 256, maxzoom: 18, attribution: '高德卫星'
             },
-            google: {
+            bing: {
               type: 'raster',
               tiles: [
-                'https://mt0.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
-                'https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
-                'https://mt2.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
-                'https://mt3.google.com/vt/lyrs=s&x={x}&y={y}&z={z}'
+                'https://ecn.t0.tiles.virtualearth.net/tiles/a{quadkey}.jpeg?g=14200',
+                'https://ecn.t1.tiles.virtualearth.net/tiles/a{quadkey}.jpeg?g=14200',
+                'https://ecn.t2.tiles.virtualearth.net/tiles/a{quadkey}.jpeg?g=14200',
+                'https://ecn.t3.tiles.virtualearth.net/tiles/a{quadkey}.jpeg?g=14200'
               ],
-              tileSize: 256, maxzoom: 20, attribution: 'Google Satellite'
+              tileSize: 256, maxzoom: 19, attribution: 'Bing Aerial'
             },
             topo: {
               type: 'raster',
               tiles: [
-                'https://mt0.google.com/vt/lyrs=p&hl=zh-CN&x={x}&y={y}&z={z}',
-                'https://mt1.google.com/vt/lyrs=p&hl=zh-CN&x={x}&y={y}&z={z}',
-                'https://mt2.google.com/vt/lyrs=p&hl=zh-CN&x={x}&y={y}&z={z}',
-                'https://mt3.google.com/vt/lyrs=p&hl=zh-CN&x={x}&y={y}&z={z}'
+                'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}'
               ],
-              tileSize: 256, maxzoom: 16, attribution: 'Google Terrain'
+              tileSize: 256, maxzoom: 17, attribution: 'Esri Topo'
             },
             labels: {
               type: 'raster',
@@ -424,7 +421,7 @@
           },
           layers: [
             { id: 'layer-gaode', type: 'raster', source: 'gaode' },
-            { id: 'layer-google', type: 'raster', source: 'google', layout: { visibility: 'none' } },
+            { id: 'layer-bing', type: 'raster', source: 'bing', layout: { visibility: 'none' } },
             { id: 'layer-topo', type: 'raster', source: 'topo', layout: { visibility: 'none' } },
             { id: 'layer-labels', type: 'raster', source: 'labels', paint: { 'raster-opacity': 0.9 } }
           ],
@@ -509,12 +506,12 @@
 
     function setBaseLayer(base){
       state.base = base;
-      const quickLabels = { gaode: '高德·秒开', google: '谷歌·超清', topo: '地形·等高' };
+      const quickLabels = { gaode: '高德·秒开', bing: '必应·超清', topo: '地形·等高' };
       if ($('#btn-src-quick')) $('#btn-src-quick').textContent = quickLabels[base] || '切底图';
       document.querySelectorAll('[data-base]').forEach(x => x.classList.toggle('on', x.dataset.base === base));
       if (map) {
         map.setLayoutProperty('layer-gaode', 'visibility', base === 'gaode' ? 'visible' : 'none');
-        map.setLayoutProperty('layer-google', 'visibility', base === 'google' ? 'visible' : 'none');
+        map.setLayoutProperty('layer-bing', 'visibility', base === 'bing' ? 'visible' : 'none');
         map.setLayoutProperty('layer-topo', 'visibility', base === 'topo' ? 'visible' : 'none');
       }
     }
@@ -560,8 +557,8 @@
             toast('已定位到当前位置');
           }, () => toast('未获取到定位权限，可直接搜索地名'));
         } else if (b.id === 'btn-src-quick') {
-          const order = ['gaode', 'google', 'topo'];
-          const names = { gaode: '高德·秒开', google: '谷歌·超清', topo: '地形·等高' };
+          const order = ['gaode', 'bing', 'topo'];
+          const names = { gaode: '高德·秒开', bing: '必应·超清', topo: '地形·等高' };
           const next = order[(order.indexOf(state.base) + 1) % order.length];
           setBaseLayer(next);
           toast('已切换：' + names[next]);
