@@ -115,6 +115,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
     <button type="submit">飞去</button>
   </form>
   <div class="top-acts">
+    <button type="button" class="pill-btn" id="btn-src-quick" title="快速切换卫星清晰度">高德·秒开</button>
     <a class="pill-btn" href="./" id="btn-back">返回观山</a>
   </div>
 </div>
@@ -158,12 +159,12 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
     <button type="button" class="drawer-x" data-close>×</button>
   </div>
   <div class="row">
-    <button type="button" class="chip on" data-base="sat">高清卫星实景</button>
-    <button type="button" class="chip" data-base="topo">立体地形等高图</button>
+    <button type="button" class="chip on" data-base="gaode">高德卫星（国内秒开）</button>
+    <button type="button" class="chip" data-base="google">谷歌超清卫星（最清晰）</button>
+    <button type="button" class="chip" data-base="topo">谷歌中文地形等高图</button>
   </div>
   <div class="row">
-    <button type="button" class="chip on" id="tog-hill">山体光影增强</button>
-    <button type="button" class="chip on" id="tog-labels">中文地名路网</button>
+    <button type="button" class="chip on" id="tog-labels">中文村镇路网</button>
     <button type="button" class="chip on" id="tog-rays">罗盘24山放射线</button>
   </div>
   <div class="sl-row">
