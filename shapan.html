@@ -2,309 +2,234 @@
 <html lang="zh-CN">
 <head>
 <script async src="https://nevergiveup0618.github.io/all-project/guard.js?reload=1"></script>
-<script async src="https://nevergiveup0618.github.io/all-project/reader.js"></script>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#111517">
-<title>观山沙盘 · 3D 地形与寻龙点穴</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b0f13">
+<title>观山地球 · 3D 卫星地形与罗盘堪舆</title>
+<link rel="stylesheet" href="lib/maplibre-gl.css">
 <style>
 :root{
-  --paper:#111517; --card:#181e21; --card2:#20272b; --ink:#f1eee6; --ink2:#c5c0b4; --mute:#929a98;
-  --line:rgba(255,255,255,.1); --gold:#b89a67; --gold-hi:#e8cf9b; --gold-soft:rgba(184,154,103,.14);
-  --ok:#7fa88f; --ok-soft:rgba(127,168,143,.16); --bad:#d27b6d; --bad-soft:rgba(210,123,109,.16);
-  --cyan:#76c0d8; --serif:"Songti SC","STSong","Source Han Serif SC","Noto Serif SC",serif;
+  --bg:rgba(12,17,22,.84); --bg-solid:#10161c; --card:rgba(18,24,31,.92);
+  --ink:#f2efe8; --ink2:#c9c5ba; --mute:#8e99a4;
+  --line:rgba(217,184,119,.28); --gold:#d4b16a; --gold-hi:#f4dfad; --gold-soft:rgba(212,177,106,.18);
+  --ok:#6cc292; --bad:#e56b5b; --cyan:#74c8e2;
+  --serif:"Songti SC","STSong","Source Han Serif SC","Noto Serif SC",serif;
   --sans:"PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;overflow-x:hidden}
-body{background:var(--paper);color:var(--ink);font:14.5px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
-.app{max-width:580px;margin:0 auto;padding:0 14px calc(36px + env(safe-area-inset-bottom))}
-header{position:sticky;top:0;z-index:10;background:rgba(17,21,23,.94);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
-  display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 0 10px;border-bottom:1px solid var(--line)}
-.seal{width:32px;height:32px;flex:none;border-radius:5px;background:#8c3b2e;color:#fff;display:grid;place-items:center;font:700 16px var(--serif)}
-header h1{margin:0;font:600 18px/1.2 var(--serif);letter-spacing:.1em}
-header p{margin:1px 0 0;font-size:11.5px;color:var(--mute)}
-.h-acts{margin-left:auto;display:flex;gap:6px;flex:none}
-.h-acts a{color:var(--gold-hi);font-size:12.5px;text-decoration:none;border:1px solid var(--line);border-radius:14px;padding:3px 10px;white-space:nowrap}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#090d11;color:var(--ink);font:13.5px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+#map{position:fixed;inset:0;width:100vw;height:100vh}
 
-/* 3D 沙盘舞台 */
-.stage-wrap{position:relative;margin-top:12px;border-radius:14px;overflow:hidden;border:1px solid rgba(184,154,103,.28);background:#0f171a;box-shadow:0 8px 28px rgba(0,0,0,.45)}
-#stage{display:block;width:100%;height:340px;touch-action:none;cursor:grab}
-#stage:active{cursor:grabbing}
-.hud-top{position:absolute;left:10px;top:10px;right:68px;pointer-events:none}
-.hud-title{font:600 15px/1.25 var(--serif);color:#f7efe0;text-shadow:0 1px 6px rgba(0,0,0,.85)}
-.hud-sub{font-size:11.5px;color:#cdd6d2;text-shadow:0 1px 4px rgba(0,0,0,.85);margin-top:2px}
-.hud-bottom{position:absolute;left:8px;right:8px;bottom:8px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px;pointer-events:none}
-.hud-read{background:rgba(12,16,18,.78);border:1px solid rgba(184,154,103,.32);border-radius:12px;padding:3px 9px;font-size:11px;color:var(--ink2);backdrop-filter:blur(4px);max-width:100%}
-.hud-read b{color:var(--gold-hi)}
-.warn-tag{color:#ff9482;font-weight:600}
-.cam-btns{display:flex;gap:4px;pointer-events:auto}
-.cam-btns button{border:1px solid rgba(255,255,255,.16);background:rgba(14,18,20,.8);color:var(--ink);border-radius:8px;padding:3px 8px;font:12px inherit;cursor:pointer}
-.cam-btns button.on{border-color:var(--gold);background:var(--gold-soft);color:var(--gold-hi)}
+/* 顶部悬浮栏：搜索 + 经典名地 + 返回 */
+.topbar{position:fixed;top:calc(10px + env(safe-area-inset-top));left:10px;right:10px;z-index:20;display:flex;align-items:center;gap:8px;pointer-events:none}
+.topbar>*{pointer-events:auto}
+.search-pill{display:flex;align-items:center;gap:6px;flex:1;max-width:410px;background:var(--bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:22px;padding:4px 6px 4px 12px;box-shadow:0 4px 20px rgba(0,0,0,.45)}
+.search-pill .seal{width:24px;height:24px;flex:none;border-radius:50%;background:#963c2e;color:#fff;display:grid;place-items:center;font:700 13px var(--serif)}
+.search-pill input{flex:1;min-width:0;background:none;border:0;outline:none;color:var(--ink);font:13.5px inherit}
+.search-pill input::placeholder{color:var(--mute)}
+.search-pill button{border:0;background:var(--gold);color:#14171a;border-radius:16px;padding:5px 12px;font:600 12.5px inherit;cursor:pointer;white-space:nowrap}
+.top-acts{display:flex;gap:6px;margin-left:auto}
+.pill-btn{border:1px solid var(--line);background:var(--bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:var(--gold-hi);border-radius:18px;padding:6px 12px;font:600 12.5px inherit;text-decoration:none;cursor:pointer;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.38)}
+.pill-btn.on{background:var(--gold);color:#14171a;border-color:var(--gold)}
 
-/* 凹风警报条 */
-.aofeng-bar{display:none;margin-top:8px;padding:8px 12px;border-radius:10px;background:var(--bad-soft);border:1px solid rgba(210,123,109,.38);font-size:12.5px;color:#f4d9d4}
-.aofeng-bar.on{display:block}
+/* 顶部下方：实时读数条 */
+.hud-strip{position:fixed;top:calc(54px + env(safe-area-inset-top));left:10px;z-index:18;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100vw - 80px);pointer-events:none}
+.hud-chip{background:rgba(10,14,18,.74);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:3px 10px;font-size:12px;color:var(--ink2);box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.hud-chip b{color:var(--gold-hi)}
+.hud-chip .bad{color:#ff8f7e;font-weight:600}
 
-/* 工具与图层条 */
-.bar{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;align-items:center}
-.bar button{border:1px solid var(--line);background:var(--card);color:var(--ink2);border-radius:16px;padding:5px 11px;font:12.5px inherit;cursor:pointer;transition:background .15s,border-color .15s}
-.bar button.on{border-color:var(--gold);background:var(--gold-soft);color:var(--gold-hi);font-weight:600}
-.bar button:disabled{opacity:.42;cursor:default}
-.modes-bar{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
-.modes-bar button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 4px;font:600 12.5px var(--serif);cursor:pointer;text-align:center}
-.modes-bar button.on{border-color:var(--gold);background:var(--gold-soft);color:var(--gold-hi)}
-.modes-bar button:disabled{opacity:.4;cursor:default}
+/* 右侧竖排地图工具（像奥维/谷歌地球） */
+.side-tools{position:fixed;right:10px;top:calc(58px + env(safe-area-inset-top));z-index:19;display:flex;flex-direction:column;gap:7px}
+.stool{width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:var(--bg);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:var(--ink);font:600 12px/1.1 var(--sans);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+.stool.on{background:var(--gold);color:#14171a;border-color:var(--gold)}
+.stool span{font-size:9.5px;opacity:.9}
 
-.slider-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;padding:6px 10px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:12px;color:var(--mute)}
-.slider-row input[type=range]{flex:1;min-width:90px;accent-color:var(--gold)}
-.pal-btns{display:flex;gap:4px;margin-left:auto}
-.pal-btns button{border:1px solid var(--line);background:var(--card2);color:var(--ink2);border-radius:10px;padding:2px 8px;font:11.5px inherit;cursor:pointer}
-.pal-btns button.on{border-color:var(--gold);color:var(--gold-hi);background:var(--gold-soft)}
+/* 屏幕中央透明二十四山罗盘叠层 */
+.compass-wrap{position:fixed;inset:0;z-index:12;pointer-events:none;display:none;align-items:center;justify-content:center}
+.compass-wrap.on{display:flex}
+#compass-svg{width:min(78vw, 390px);height:min(78vw, 390px);filter:drop-shadow(0 2px 10px rgba(0,0,0,.75));transition:opacity .2s}
+.crosshair{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:13;pointer-events:none;width:18px;height:18px}
+.crosshair::before,.crosshair::after{content:"";position:absolute;background:rgba(244,223,173,.82);box-shadow:0 0 3px #000}
+.crosshair::before{left:8px;top:0;width:2px;height:18px}
+.crosshair::after{top:8px;left:0;height:2px;width:18px}
 
-/* 闯关框 */
-.panel-box{display:none;margin-top:10px;background:var(--card);border:1px solid rgba(184,154,103,.32);border-radius:12px;padding:12px}
-.panel-box.on{display:block}
-.panel-box h3{margin:0 0 6px;font:600 14.5px var(--serif);color:var(--gold-hi);display:flex;align-items:center;justify-content:space-between;gap:8px}
-.quiz-prompt{font:600 14.5px/1.55 var(--serif);color:var(--ink);margin:0 0 8px}
-.quiz-fb{display:none;padding:9px 11px;border-radius:8px;font-size:13.5px;line-height:1.55}
-.quiz-fb.on{display:block}
-.quiz-fb.ok{background:var(--ok-soft);border-left:3px solid var(--ok);color:#e4f2e9}
-.quiz-fb.bad{background:var(--bad-soft);border-left:3px solid var(--bad);color:#f5ded9}
-.qnext{margin-left:8px;border:0;background:var(--gold);color:#14171a;border-radius:12px;padding:3px 11px;font:600 12.5px inherit;cursor:pointer}
-.ok-badge{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:10px;background:var(--ok);color:#101812;font-size:12px;font-weight:600}
+/* 底部工具条（常驻） */
+.dock{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:20;display:flex;justify-content:center;pointer-events:none}
+.dock-inner{pointer-events:auto;display:flex;gap:6px;background:var(--bg);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:22px;padding:6px 8px;box-shadow:0 8px 28px rgba(0,0,0,.55);max-width:100%;overflow-x:auto;scrollbar-width:none}
+.dock-inner::-webkit-scrollbar{display:none}
+.dock-btn{border:1px solid transparent;background:transparent;color:var(--ink2);border-radius:16px;padding:6px 12px;font:600 12.5px var(--serif);cursor:pointer;white-space:nowrap}
+.dock-btn.on{background:var(--gold-soft);border-color:var(--gold);color:var(--gold-hi)}
 
-/* 剖面图 */
-#profile-canvas{display:block;width:100%;height:148px;border-radius:8px;border:1px solid var(--line)}
-.prof-info{font-size:12.5px;color:var(--ink2);margin-top:8px}
+/* 底部弹出抽屉（名地 / 剖面 / 理气 / 图层设置） */
+.drawer{position:fixed;left:10px;right:10px;bottom:calc(62px + env(safe-area-inset-bottom));z-index:22;max-width:560px;margin:0 auto;background:var(--card);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:16px;padding:12px 14px;box-shadow:0 12px 36px rgba(0,0,0,.65);display:none;max-height:48vh;overflow-y:auto}
+.drawer.on{display:block}
+.drawer-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.drawer-h h3{margin:0;font:600 15px var(--serif);color:var(--gold-hi)}
+.drawer-x{border:0;background:rgba(255,255,255,.08);color:var(--ink);width:26px;height:26px;border-radius:50%;font-size:16px;cursor:pointer}
+
+/* 名地网格 */
+.place-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.pcard{text-align:left;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);border-radius:10px;padding:8px 10px;color:var(--ink);font:inherit;cursor:pointer}
+.pcard:hover,.pcard.on{border-color:var(--gold);background:var(--gold-soft)}
+.pcard b{display:block;font:600 13.5px var(--serif);color:var(--gold-hi)}
+.pcard span{display:block;font-size:11.5px;color:var(--mute);margin-top:2px}
+
+/* 控件行 */
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.chip{border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.05);color:var(--ink2);border-radius:14px;padding:4px 11px;font:12px inherit;cursor:pointer}
+.chip.on{border-color:var(--gold);background:var(--gold-soft);color:var(--gold-hi);font-weight:600}
+.sl-row{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--ink2);margin:8px 0}
+.sl-row input[type=range]{flex:1;accent-color:var(--gold)}
+
+/* 剖面画布 */
+#prof-canvas{display:block;width:100%;height:132px;border-radius:8px;border:1px solid rgba(255,255,255,.1);background:#0c1116}
+.prof-info{font-size:12px;color:var(--ink2);margin-top:6px}
 .prof-info b{color:var(--gold-hi)}
-.mini-acts{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
-.mini-acts button{border:1px solid var(--line);background:var(--card2);color:var(--ink2);border-radius:12px;padding:4px 10px;font:12px inherit;cursor:pointer}
-.mini-acts button.on{border-color:var(--gold);background:var(--gold-soft);color:var(--gold-hi)}
 
-/* 罗盘理气 */
-.lp-zx{font:600 15px var(--serif);color:var(--ink);margin-bottom:6px}
-.lp-zx b{color:var(--gold-hi)}
-.lp-tags{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
-.ltag{display:inline-flex;align-items:center;gap:4px;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:2px 9px;font-size:12.5px;color:var(--ink)}
-.ltag i{font-style:normal;color:var(--bad);cursor:pointer;font-weight:700;padding:0 2px}
-.lhit{padding:8px 10px;border-radius:8px;margin-top:6px;font-size:13px;background:var(--card2);border-left:3px solid var(--gold)}
-.lhit.bad{border-left-color:var(--bad);background:var(--bad-soft)}
-.lhit.ok{border-left-color:var(--ok);background:var(--ok-soft)}
-.lhit p{margin:3px 0;color:var(--ink2)}
-.lhit small{color:var(--mute);font-size:11.5px}
-.mute{font-size:12.5px;color:var(--mute)}
+/* 理气标签与结果 */
+.ltag{display:inline-flex;align-items:center;gap:4px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:2px 9px;font-size:12px}
+.ltag i{font-style:normal;color:var(--bad);cursor:pointer;font-weight:700}
+.lhit{padding:7px 10px;border-radius:8px;margin-top:6px;font-size:12.5px;background:rgba(255,255,255,.05);border-left:3px solid var(--gold)}
+.lhit.bad{border-left-color:var(--bad);background:rgba(229,107,91,.14)}
+.lhit.ok{border-left-color:var(--ok);background:rgba(108,194,146,.14)}
+.lhit p{margin:2px 0;color:var(--ink2)}
+.lhit small{color:var(--mute);font-size:11px}
+.toast{position:fixed;left:50%;top:calc(96px + env(safe-area-inset-top));transform:translateX(-50%);z-index:30;background:rgba(14,19,25,.9);border:1px solid var(--gold);color:var(--gold-hi);padding:6px 14px;border-radius:18px;font-size:12.5px;display:none;pointer-events:none;box-shadow:0 6px 20px rgba(0,0,0,.5)}
+.toast.on{display:block}
 
-/* 教材要点卡 */
-.teach-card{margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 13px}
-.teach-card p{margin:0;font-size:13.5px;color:var(--ink2);line-height:1.68}
-.teach-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;font-size:12px;color:var(--mute)}
-.teach-foot a{color:var(--gold-hi);text-decoration:none;border:1px solid rgba(184,154,103,.38);border-radius:12px;padding:2px 10px;white-space:nowrap}
-
-/* 地形选择库 */
-.lib-head{display:flex;gap:8px;margin-top:16px;border-bottom:1px solid var(--line);padding-bottom:8px}
-.lib-head button{flex:1;border:1px solid var(--line);background:var(--card);color:var(--ink2);border-radius:10px;padding:8px 6px;font:600 13.5px var(--serif);cursor:pointer}
-.lib-head button.on{border-color:var(--gold);background:var(--gold-soft);color:var(--gold-hi)}
-.cat-bar{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
-.cat-bar button{border:1px solid var(--line);background:var(--card);color:var(--ink2);border-radius:14px;padding:3px 12px;font:12.5px inherit;cursor:pointer}
-.cat-bar button.on{border-color:var(--gold);background:var(--gold-soft);color:var(--gold-hi)}
-
-.tgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
-.tcard{text-align:left;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:9px 10px;color:var(--ink);font:inherit;cursor:pointer;display:flex;flex-direction:column;gap:4px}
-.tcard.on{border-color:var(--gold);background:var(--gold-soft)}
-.tcard-top{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
-.tcat{font-size:11px;padding:1px 5px;border-radius:5px;background:rgba(184,154,103,.18);color:var(--gold-hi);flex:none}
-.tcat.real{background:rgba(118,192,216,.18);color:var(--cyan)}
-.tcard-top b{font:600 13.5px var(--serif);flex:1;min-width:0}
-.tcard-top em{font-style:normal;font-size:10.5px;padding:1px 6px;border-radius:8px;background:rgba(255,255,255,.07);color:var(--gold-hi)}
-.tcard-top em.ok{background:var(--ok-soft);color:var(--ok)}
-.tcard p{margin:0;font-size:11.5px;color:var(--mute);line-height:1.45}
-
-/* 在线查任意真山 */
-.live-box{display:none;margin-top:10px;background:var(--card);border:1px solid rgba(118,192,216,.3);border-radius:12px;padding:11px 12px}
-.live-box h4{margin:0 0 6px;font:600 13.5px var(--serif);color:var(--cyan)}
-.live-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-.live-row input,.live-row select{background:var(--card2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:6px 8px;font:12.5px inherit;min-width:0}
-.live-row input.coord{width:96px}
-.live-row input.nm{flex:1;min-width:110px}
-.live-go{border:0;background:var(--gold);color:#14171a;border-radius:8px;padding:6px 14px;font:600 13px inherit;cursor:pointer}
-.presets{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}
-.presets button{border:1px solid var(--line);background:var(--card2);color:var(--ink2);border-radius:12px;padding:2px 9px;font:11.5px inherit;cursor:pointer}
-.live-status{margin-top:6px;font-size:12px;color:var(--cyan)}
-
-/* 宽屏舒展（遵循全站统一规范） */
+/* 隐藏 MapLibre 默认左下角冗余logo占位过宽，保留清晰缩放 */
+.maplibregl-ctrl-bottom-left,.maplibregl-ctrl-bottom-right{bottom:62px!important;opacity:.55;font-size:10px}
 @media (min-width: 900px){
-  .app{max-width:none;padding:0 28px 40px}
-  .layout{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(340px,1fr);gap:20px;align-items:start}
-  #stage{height:470px}
-  .tgrid{grid-template-columns:1fr 1fr}
-}
-@media (min-width: 1360px){
-  .layout{grid-template-columns:minmax(0,1.65fr) minmax(380px,1fr)}
-  #stage{height:540px}
+  .drawer{left:14px;right:auto;width:440px;max-height:56vh}
 }
 </style>
 </head>
 <body>
-<div class="app">
-  <header>
-    <div class="seal">沙</div>
-    <div>
-      <h1>观山沙盘</h1>
-      <p>3D 立体地形 · 寻龙点穴 · 地盘理气</p>
-    </div>
-    <div class="h-acts">
-      <a href="./" id="btn-home">返回观山</a>
-    </div>
-  </header>
+<div id="map"></div>
 
-  <div class="layout">
-    <!-- 左栏：3D 舞台 + 控制 + 互动面板 -->
-    <div class="col-main">
-      <div class="stage-wrap">
-        <canvas id="stage" aria-label="3D 风水地形沙盘"></canvas>
-        <div class="hud-top">
-          <div class="hud-title" id="cur-title">加载中…</div>
-          <div class="hud-sub" id="cur-sub"></div>
-        </div>
-        <div class="hud-bottom">
-          <div class="hud-read" id="hud-read">点击山体可移动立极点</div>
-          <div class="cam-btns">
-            <button type="button" id="btn-iso">斜视</button>
-            <button type="button" id="btn-top">俯视</button>
-            <button type="button" id="btn-eye">站穴平视</button>
-            <button type="button" id="btn-zin" aria-label="放大">＋</button>
-            <button type="button" id="btn-zout" aria-label="缩小">－</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="aofeng-bar" id="aofeng-bar"></div>
-
-      <!-- 4 种操作模式 -->
-      <div class="modes-bar">
-        <button type="button" data-mode="browse" class="on">转山立极</button>
-        <button type="button" data-mode="quiz" id="mode-quiz">点穴闯关</button>
-        <button type="button" data-mode="profile">高低切面</button>
-        <button type="button" data-mode="luopan">罗盘理气</button>
-      </div>
-
-      <!-- 图层开关 -->
-      <div class="bar">
-        <button type="button" data-layer="contour" class="on">等高线</button>
-        <button type="button" data-layer="ridge">龙脉线</button>
-        <button type="button" data-layer="river" class="on">水路线</button>
-        <button type="button" data-layer="labels" class="on">地标</button>
-        <button type="button" data-layer="compass">地盘罗盘</button>
-        <button type="button" data-layer="aofeng">凹风环扫</button>
-      </div>
-
-      <!-- 起伏倍率与着色风格 -->
-      <div class="slider-row">
-        <span>起伏倍率</span>
-        <input id="sl-exag" type="range" min="0.6" max="2.4" step="0.05" value="1.35">
-        <div class="pal-btns">
-          <button type="button" data-pal="qinglv" class="on">青绿</button>
-          <button type="button" data-pal="topo">地形</button>
-          <button type="button" data-pal="darkgold">金脉</button>
-        </div>
-      </div>
-
-      <!-- 面板 A：寻龙点穴闯关 -->
-      <section class="panel-box" id="quiz-box">
-        <h3>寻龙点穴闯关 <span class="mute">地标已隐藏，请直接在山上点选</span></h3>
-        <p class="quiz-prompt" id="quiz-prompt"></p>
-        <div class="quiz-fb" id="quiz-fb"></div>
-      </section>
-
-      <!-- 面板 B：高低切面图 -->
-      <section class="panel-box" id="profile-box">
-        <h3>地形高低切面 <span class="mute">在山体连点两处，或一键切开</span></h3>
-        <div class="mini-acts">
-          <button type="button" id="btn-prof-dir">沿朝向切（验案朝高低）</button>
-          <button type="button" id="btn-prof-cross">横切穴场（辨凸脉/凹沟）</button>
-        </div>
-        <canvas id="profile-canvas"></canvas>
-        <div class="prof-info" id="profile-info"></div>
-      </section>
-
-      <!-- 面板 C：地盘二十四山 ＋ 杨公理气查表 -->
-      <section class="panel-box" id="luopan-box">
-        <h3>地盘二十四山 · 理气对照 <span class="mute">依杨公只用地盘正针</span></h3>
-        <div class="lp-zx" id="lp-zx"></div>
-        <div class="slider-row" style="margin-top:4px">
-          <span>转盘立向</span>
-          <input id="lp-deg" type="range" min="0" max="359" step="1" value="180">
-        </div>
-        <div class="mini-acts" style="margin-top:8px">
-          <button type="button" data-pick="long">点山标【入首龙】</button>
-          <button type="button" data-pick="lai">点山标【来水】</button>
-          <button type="button" data-pick="qu">点山标【去水】</button>
-          <button type="button" data-pick="feng">点山标【砂峰】</button>
-          <button type="button" id="btn-lp-clear">清空</button>
-        </div>
-        <div class="lp-tags" id="lp-tags"></div>
-        <div id="lp-res"></div>
-      </section>
-
-      <!-- 教材要点卡 -->
-      <section class="teach-card">
-        <p id="cur-teach"></p>
-        <div class="teach-foot">
-          <span id="cur-src"></span>
-          <a href="./" id="btn-lec">回看体系精讲原文 ›</a>
-        </div>
-      </section>
-    </div>
-
-    <!-- 右栏 / 下栏：地形库切换（教材标准地形 15 局 + 真山实景 6 处 + 任意坐标） -->
-    <aside class="col-side">
-      <div class="lib-head">
-        <button type="button" data-tab="models" class="on">教材标准地形（19局）</button>
-        <button type="button" data-tab="real">真山实景地形（6处+自查）</button>
-      </div>
-
-      <div class="cat-bar" id="cat-bar">
-        <button type="button" data-cat="全部" class="on">全部</button>
-        <button type="button" data-cat="龙">龙</button>
-        <button type="button" data-cat="穴">穴</button>
-        <button type="button" data-cat="砂">砂</button>
-        <button type="button" data-cat="水">水</button>
-      </div>
-
-      <div class="live-box" id="live-box">
-        <h4>输入任意坐标 · 实时生成真山 3D 地形</h4>
-        <div class="live-row">
-          <input class="coord" id="live-lat" type="number" step="0.001" placeholder="北纬如 26.326" value="25.850">
-          <input class="coord" id="live-lon" type="number" step="0.001" placeholder="东经如 115.545" value="114.933">
-          <select id="live-span">
-            <option value="3.5">方圆 3.5km</option>
-            <option value="6" selected>方圆 6km</option>
-            <option value="12">方圆 12km</option>
-          </select>
-        </div>
-        <div class="live-row" style="margin-top:6px">
-          <input class="nm" id="live-name" type="text" placeholder="地名备注（选填）" value="赣州杨仙岭">
-          <button type="button" class="live-go" id="btn-live-go">拉取真山</button>
-        </div>
-        <div class="presets">
-          <button type="button" data-preset="25.850|114.933|6|赣州杨仙岭">赣州杨仙岭</button>
-          <button type="button" data-preset="32.400|111.004|8|武当山金顶">武当山</button>
-          <button type="button" data-preset="30.896|103.570|8|青城山">青城山</button>
-          <button type="button" data-preset="36.256|117.101|10|泰山南麓">泰山</button>
-          <button type="button" data-preset="30.133|118.167|8|黄山光明顶">黄山</button>
-        </div>
-        <div class="live-status" id="live-status">内置 6 处真山已打包进本站，离线秒开；上面支持联网查全国任意地点。</div>
-      </div>
-
-      <div class="tgrid" id="terrain-list"></div>
-    </aside>
+<!-- 顶部搜索与返回 -->
+<div class="topbar">
+  <form class="search-pill" id="search-form">
+    <span class="seal">观</span>
+    <input id="search-q" type="text" placeholder="搜地名或坐标（如：三僚村 / 26.326,115.545）" autocomplete="off">
+    <button type="submit">飞去</button>
+  </form>
+  <div class="top-acts">
+    <a class="pill-btn" href="./" id="btn-back">返回观山</a>
   </div>
 </div>
 
+<!-- 实时海拔与坐向读数 -->
+<div class="hud-strip">
+  <div class="hud-chip" id="hud-elev">中心海拔 <b>读取中…</b></div>
+  <div class="hud-chip" id="hud-zx">罗盘 <b>子山午向</b> · 0°</div>
+  <div class="hud-chip" id="hud-tap" style="display:none"></div>
+</div>
+
+<!-- 右侧快捷竖栏 -->
+<div class="side-tools">
+  <button type="button" class="stool on" id="btn-compass" title="显示/隐藏透明二十四山罗盘">盘<span>罗盘</span></button>
+  <button type="button" class="stool on" id="btn-3d" title="切换3D立体与2D俯视">3D<span>立体</span></button>
+  <button type="button" class="stool" id="btn-north" title="正北朝上">北<span>指北</span></button>
+  <button type="button" class="stool" id="btn-gps" title="定位到当前位置">定<span>定位</span></button>
+</div>
+
+<!-- 屏幕中心十字与透明二十四山罗盘 -->
+<div class="crosshair" aria-hidden="true"></div>
+<div class="compass-wrap on" id="compass-wrap" aria-hidden="true">
+  <svg id="compass-svg" viewBox="-200 -200 400 400"></svg>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- 底部弹出面板：名地速飞 -->
+<section class="drawer" id="drawer-places">
+  <div class="drawer-h">
+    <h3>名山案例与经典堪舆地</h3>
+    <button type="button" class="drawer-x" data-close>×</button>
+  </div>
+  <div class="place-grid" id="place-grid"></div>
+</section>
+
+<!-- 底部弹出面板：底图与3D设置 -->
+<section class="drawer" id="drawer-layers">
+  <div class="drawer-h">
+    <h3>高清底图与立体效果</h3>
+    <button type="button" class="drawer-x" data-close>×</button>
+  </div>
+  <div class="row">
+    <button type="button" class="chip on" data-base="sat">高清卫星实景</button>
+    <button type="button" class="chip" data-base="topo">立体地形等高图</button>
+  </div>
+  <div class="row">
+    <button type="button" class="chip on" id="tog-hill">山体光影增强</button>
+    <button type="button" class="chip on" id="tog-labels">中文地名路网</button>
+    <button type="button" class="chip on" id="tog-rays">罗盘24山放射线</button>
+  </div>
+  <div class="sl-row">
+    <span>山体起伏倍率</span>
+    <input id="sl-exag" type="range" min="1.0" max="3.0" step="0.1" value="1.6">
+    <b id="val-exag">1.6×</b>
+  </div>
+  <div class="sl-row">
+    <span>罗盘透明度</span>
+    <input id="sl-alpha" type="range" min="0.25" max="1.0" step="0.05" value="0.88">
+    <b id="val-alpha">88%</b>
+  </div>
+</section>
+
+<!-- 底部弹出面板：高低切面与凹风 -->
+<section class="drawer" id="drawer-profile">
+  <div class="drawer-h">
+    <h3>真山高低切面 · 凹风环扫</h3>
+    <button type="button" class="drawer-x" data-close>×</button>
+  </div>
+  <div class="row">
+    <button type="button" class="chip" id="btn-prof-pick">在地图点两点切剖面</button>
+    <button type="button" class="chip" id="btn-prof-center">沿当前朝向切 2km</button>
+    <button type="button" class="chip" id="btn-aofeng">360° 凹风环扫</button>
+  </div>
+  <canvas id="prof-canvas"></canvas>
+  <div class="prof-info" id="prof-info">点上方按钮，在真山上拉出真实海拔剖面，直观验案山是否「高不过眉、低不过膝」。</div>
+</section>
+
+<!-- 底部弹出面板：杨公地盘理气查表 -->
+<section class="drawer" id="drawer-liqi">
+  <div class="drawer-h">
+    <h3>杨公地盘理气对照</h3>
+    <button type="button" class="drawer-x" data-close>×</button>
+  </div>
+  <div class="row">
+    <button type="button" class="chip on" id="btn-lock-liji">以当前中心为立极点</button>
+    <button type="button" class="chip" id="btn-liqi-clear">清空标记</button>
+  </div>
+  <div class="sl-row">
+    <span>手动立向</span>
+    <input id="sl-xiang" type="range" min="0" max="359" step="1" value="180">
+    <b id="val-xiang">子山午向</b>
+  </div>
+  <div class="row">
+    <button type="button" class="chip" data-pick="long">点地图标【入首龙】</button>
+    <button type="button" class="chip" data-pick="lai">点地图标【来水】</button>
+    <button type="button" class="chip" data-pick="qu">点地图标【去水】</button>
+    <button type="button" class="chip" data-pick="feng">点地图标【砂峰】</button>
+  </div>
+  <div class="row" id="liqi-tags"></div>
+  <div id="liqi-res"></div>
+</section>
+
+<!-- 底部常驻主控栏 -->
+<nav class="dock" aria-label="地图工具">
+  <div class="dock-inner">
+    <button type="button" class="dock-btn" data-drawer="places">名山案例</button>
+    <button type="button" class="dock-btn" data-drawer="layers">底图与3D</button>
+    <button type="button" class="dock-btn" data-drawer="profile">剖面 / 凹风</button>
+    <button type="button" class="dock-btn" data-drawer="liqi">罗盘理气</button>
+  </div>
+</nav>
+
+<script src="lib/maplibre-gl.js"></script>
 <script src="data/kandi.js"></script>
-<script src="data/shapan-models.js"></script>
-<script src="data/shapan-real.js"></script>
 <script src="shapan.js"></script>
 </body>
 </html>

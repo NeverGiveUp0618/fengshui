@@ -1,16 +1,25 @@
-// 观山 · 3D 地形沙盘核心引擎（纯原生 Canvas 2D，零外部依赖，离线秒开）
-// 依赖：data/kandi.js（KD_S24 / kdXiang / kdCheck）、data/shapan-models.js、data/shapan-real.js
+// 观山地球 · 真卫星 3D 地形与地盘二十四山罗盘引擎（基于 MapLibre GL + Esri 高清卫星 + AWS 真实高程）
 (function(global){
   'use strict';
 
   const S24 = (typeof KD_S24 !== 'undefined') ? KD_S24 :
     ['子','癸','丑','艮','寅','甲','卯','乙','辰','巽','巳','丙','午','丁','未','坤','申','庚','酉','辛','戌','乾','亥','壬'];
-  const STORAGE_KEY = 'guanshan_shapan_v1';
 
-  // ===== 工具函数 =====
-  function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
-  function normDeg(d){ return ((d%360)+360)%360; }
-  // 地理方位角（0°正北，顺时针90°正东，180°正南，270°正西）→ 地盘二十四山
+  const PLACES = [
+    { id: 'sanliao', name: '江西兴国 · 三僚村', sub: '杨公三僚发源地 · 曾氏总祠', lng: 115.545, lat: 26.326, zoom: 13.6, pitch: 62, bearing: -20, lec: 'H11' },
+    { id: 'meijiao', name: '三僚外围 · 大干龙全景', sub: '俯瞰方圆十公里剥换与总水口', lng: 115.535, lat: 26.332, zoom: 11.8, pitch: 58, bearing: -10, lec: 'B4' },
+    { id: 'shisanling', name: '北京昌平 · 明十三陵', sub: '天寿山三面环抱 · 大干龙开帐', lng: 116.224, lat: 40.258, zoom: 12.2, pitch: 60, bearing: -8, lec: 'B23' },
+    { id: 'xiuning', name: '安徽休宁 · 徽州山水', sub: '戴东源故里 · 曲水环抱地形', lng: 118.191, lat: 29.788, zoom: 12.6, pitch: 60, bearing: 15, lec: 'H8' },
+    { id: 'yongchun', name: '福建永春 · 桃溪山谷', sub: '闽南重山狭谷 · 练辨凹风水口', lng: 118.294, lat: 25.321, zoom: 12.6, pitch: 62, bearing: 10, lec: 'C19' },
+    { id: 'hongcun', name: '安徽黟县 · 宏村', sub: '枕雷岗山 · 典型古村靠山堂局', lng: 117.986, lat: 30.002, zoom: 13.8, pitch: 60, bearing: 0, lec: 'D2' },
+    { id: 'yangxianling', name: '江西赣州 · 杨仙岭', sub: '赣州名山与章贡二水交汇', lng: 114.985, lat: 25.847, zoom: 12.6, pitch: 60, bearing: -25, lec: 'E5' },
+    { id: 'wudang', name: '湖北十堰 · 武当山', sub: '七十二峰朝大顶 · 众山朝拜', lng: 111.004, lat: 32.400, zoom: 12.8, pitch: 65, bearing: 18, lec: 'C5' },
+    { id: 'qingcheng', name: '四川都江堰 · 青城山', sub: '岷江出山口 · 重峦叠嶂环抱', lng: 103.570, lat: 30.896, zoom: 12.8, pitch: 62, bearing: -15, lec: 'D7' },
+    { id: 'huangshan', name: '安徽黄山 · 光明顶', sub: '典型尖峻火星与奇峰剥换', lng: 118.167, lat: 30.133, zoom: 12.6, pitch: 65, bearing: 20, lec: 'B11' }
+  ];
+
+  // ===== 地理与罗盘换算 =====
+  function normDeg(d){ return ((d % 360) + 360) % 360; }
   function degToShan(deg){
     const d = normDeg(deg);
     const idx = Math.floor(((d + 7.5) % 360) / 15);
@@ -19,7 +28,6 @@
     if (diff > 180) diff -= 360;
     if (diff < -180) diff += 360;
     const shan = S24[idx];
-    // 骑线判断：离两山分界线（±7.5°）不足 1.5° 时提示兼/骑线
     let riding = '';
     if (Math.abs(Math.abs(diff) - 7.5) <= 1.5) {
       const nextIdx = diff >= 0 ? (idx + 1) % 24 : (idx + 23) % 24;
@@ -27,1523 +35,618 @@
     }
     return { shan, idx, deg: Math.round(d * 10) / 10, riding };
   }
-  function bearingFromXY(x1, y1, x2, y2){
-    // x东正西负，y南正北负（北为-y）
-    const dx = x2 - x1, dy = y2 - y1;
-    return normDeg(Math.atan2(dx, -dy) * 180 / Math.PI);
+  function haversineM(lat1, lng1, lat2, lng2){
+    const R = 6371000;
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLng = (lng2 - lng1) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
-  function decodeBase64U16(b64, minVal){
-    const bin = atob(b64);
-    const len = bin.length >> 1;
-    const out = new Float32Array(len);
-    for (let i = 0; i < len; i++) {
-      const lo = bin.charCodeAt(i * 2);
-      const hi = bin.charCodeAt(i * 2 + 1);
-      out[i] = minVal + (lo | (hi << 8));
-    }
-    return out;
+  function geoBearing(lat1, lng1, lat2, lng2){
+    const f1 = lat1 * Math.PI / 180, f2 = lat2 * Math.PI / 180;
+    const dl = (lng2 - lng1) * Math.PI / 180;
+    const y = Math.sin(dl) * Math.cos(f2);
+    const x = Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl);
+    return normDeg(Math.atan2(y, x) * 180 / Math.PI);
   }
-
-  // ===== 配色方案（青绿山水 / 等高地形 / 暗夜金脉）=====
-  const PALETTES = {
-    qinglv: {
-      name: '青绿山水',
-      bg0: '#10191c', bg1: '#1a272a',
-      stops: [
-        [0.00, [48, 96, 94]],
-        [0.18, [68, 122, 102]],
-        [0.42, [118, 152, 114]],
-        [0.68, [174, 166, 120]],
-        [0.88, [206, 188, 146]],
-        [1.00, [232, 224, 202]]
-      ],
-      water: [42, 116, 148],
-      contour: 'rgba(26,38,34,0.34)',
-      contourMajor: 'rgba(20,30,26,0.58)',
-      ridge: 'rgba(235,194,104,0.88)',
-      river: 'rgba(92,196,232,0.88)',
-      skirt: '#1e2829'
-    },
-    topo: {
-      name: '等高地形',
-      bg0: '#14171a', bg1: '#1f252a',
-      stops: [
-        [0.00, [56, 112, 86]],
-        [0.25, [104, 152, 92]],
-        [0.50, [178, 182, 112]],
-        [0.72, [196, 146, 96]],
-        [0.90, [176, 118, 94]],
-        [1.00, [226, 218, 212]]
-      ],
-      water: [46, 124, 172],
-      contour: 'rgba(32,26,18,0.42)',
-      contourMajor: 'rgba(24,18,12,0.72)',
-      ridge: 'rgba(248,208,112,0.92)',
-      river: 'rgba(84,188,242,0.92)',
-      skirt: '#232629'
-    },
-    darkgold: {
-      name: '暗夜金脉',
-      bg0: '#0b0e11', bg1: '#13191e',
-      stops: [
-        [0.00, [20, 30, 34]],
-        [0.28, [32, 46, 48]],
-        [0.55, [54, 68, 64]],
-        [0.80, [94, 92, 74]],
-        [1.00, [156, 138, 102]]
-      ],
-      water: [26, 72, 98],
-      contour: 'rgba(184,154,103,0.22)',
-      contourMajor: 'rgba(217,184,119,0.48)',
-      ridge: 'rgba(244,210,126,0.96)',
-      river: 'rgba(96,204,236,0.90)',
-      skirt: '#121619'
-    }
-  };
-
-  function samplePalette(pal, t){
-    t = clamp(t, 0, 1);
-    const s = pal.stops;
-    for (let i = 0; i < s.length - 1; i++) {
-      if (t <= s[i+1][0]) {
-        const f = (t - s[i][0]) / (s[i+1][0] - s[i][0] || 1);
-        const a = s[i][1], b = s[i+1][1];
-        return [a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f, a[2]+(b[2]-a[2])*f];
-      }
-    }
-    return s[s.length-1][1];
+  function destPoint(lat, lng, bearingDeg, distM){
+    const R = 6371000;
+    const dr = distM / R;
+    const br = bearingDeg * Math.PI / 180;
+    const f1 = lat * Math.PI / 180, l1 = lng * Math.PI / 180;
+    const f2 = Math.asin(Math.sin(f1) * Math.cos(dr) + Math.cos(f1) * Math.sin(dr) * Math.cos(br));
+    const l2 = l1 + Math.atan2(Math.sin(br) * Math.sin(dr) * Math.cos(f1), Math.cos(dr) - Math.sin(f1) * Math.sin(f2));
+    return { lat: f2 * 180 / Math.PI, lng: l2 * 180 / Math.PI };
   }
 
-  // ===== 地形数据构建：高程网格 + 法线光影 + 自动水系(D8) + 自动龙脉山脊 + 等高线 =====
-  function buildTerrain(spec){
-    const N = spec.n || 65;
-    const grid = new Float32Array(N * N);
-    let minH = Infinity, maxH = -Infinity;
+  // ===== 绘制透明地盘二十四山 SVG 罗盘 =====
+  function buildCompassSVG(svg, showRays, xiangDeg){
+    if (!svg) return;
+    const R_OUT = 186, R_MID = 152, R_IN = 122;
+    let html = `<defs>
+      <radialGradient id="cg" cx="50%" cy="50%" r="50%">
+        <stop offset="55%" stop-color="#0b1016" stop-opacity="0"/>
+        <stop offset="72%" stop-color="#0b1016" stop-opacity="0.48"/>
+        <stop offset="100%" stop-color="#0b1016" stop-opacity="0.62"/>
+      </radialGradient>
+    </defs>`;
+    // 半透明暗金环底，中间全透方便直接看真山
+    html += `<circle cx="0" cy="0" r="${R_OUT}" fill="url(#cg)" stroke="#e8cf9b" stroke-width="1.6" stroke-opacity="0.88"/>`;
+    html += `<circle cx="0" cy="0" r="${R_MID}" fill="none" stroke="#d4b16a" stroke-width="1" stroke-opacity="0.65"/>`;
+    html += `<circle cx="0" cy="0" r="${R_IN}" fill="none" stroke="#d4b16a" stroke-width="0.9" stroke-opacity="0.5"/>`;
 
-    if (spec.b64) {
-      const raw = decodeBase64U16(spec.b64, spec.min);
-      for (let i = 0; i < N * N; i++) {
-        grid[i] = raw[i];
-        if (raw[i] < minH) minH = raw[i];
-        if (raw[i] > maxH) maxH = raw[i];
-      }
-    } else if (spec.rawGrid) {
-      for (let i = 0; i < N * N; i++) {
-        grid[i] = spec.rawGrid[i];
-        if (grid[i] < minH) minH = grid[i];
-        if (grid[i] > maxH) maxH = grid[i];
-      }
-    } else if (typeof spec.gen === 'function') {
-      for (let gy = 0; gy < N; gy++) {
-        const y = -1 + 2 * (gy / (N - 1));
-        for (let gx = 0; gx < N; gx++) {
-          const x = -1 + 2 * (gx / (N - 1));
-          const h = spec.gen(x, y);
-          grid[gy * N + gx] = h;
-          if (h < minH) minH = h;
-          if (h > maxH) maxH = h;
-        }
-      }
-    }
-    const relief = Math.max(1, maxH - minH);
-
-    // 计算表面明暗（Lambert 太阳光照，西北光照最立体）
-    const shade = new Float32Array(N * N);
-    const cellM = (spec.spanM || 1200) / (N - 1);
-    const lx = -0.58, ly = -0.55, lz = 0.60;
-    const scaleNorm = relief / (spec.spanM || 1200) < 0.08 ? 2.4 : 1.3;
-    for (let gy = 0; gy < N; gy++) {
-      for (let gx = 0; gx < N; gx++) {
-        const xm = grid[gy * N + Math.max(0, gx - 1)];
-        const xp = grid[gy * N + Math.min(N - 1, gx + 1)];
-        const ym = grid[Math.max(0, gy - 1) * N + gx];
-        const yp = grid[Math.min(N - 1, gy + 1) * N + gx];
-        const dzdx = (xp - xm) / (2 * cellM) * scaleNorm * 4.5;
-        const dzdy = (yp - ym) / (2 * cellM) * scaleNorm * 4.5;
-        const inv = 1 / Math.hypot(dzdx, dzdy, 1);
-        const nx = -dzdx * inv, ny = -dzdy * inv, nz = inv;
-        const dot = nx * lx + ny * ly + nz * lz;
-        shade[gy * N + gx] = clamp(0.46 + 0.68 * Math.max(0, dot), 0.36, 1.18);
-      }
+    // 360° 精细刻度
+    for (let d = 0; d < 360; d += 5) {
+      const a = (d - 90) * Math.PI / 180;
+      const major = (d % 15 === 0);
+      const r1 = major ? R_OUT - 9 : R_OUT - 5;
+      html += `<line x1="${(Math.cos(a)*r1).toFixed(1)}" y1="${(Math.sin(a)*r1).toFixed(1)}" x2="${(Math.cos(a)*R_OUT).toFixed(1)}" y2="${(Math.sin(a)*R_OUT).toFixed(1)}" stroke="#f4dfad" stroke-width="${major?1.1:0.6}" stroke-opacity="${major?0.75:0.4}"/>`;
     }
 
-    // 自动水系提取（D8 汇流算法：先对高程做轻量平滑打破整数平地停滞，让盆地溪流完整贯通）
-    const flowH = new Float32Array(N * N);
-    for (let gy = 0; gy < N; gy++) {
-      for (let gx = 0; gx < N; gx++) {
-        let sum = 0, cnt = 0;
-        for (let dy = -1; dy <= 1; dy++) {
-          const ny = gy + dy; if (ny < 0 || ny >= N) continue;
-          for (let dx = -1; dx <= 1; dx++) {
-            const nx = gx + dx; if (nx < 0 || nx >= N) continue;
-            sum += grid[ny * N + nx]; cnt++;
-          }
-        }
-        flowH[gy * N + gx] = sum / cnt + (gy * 1e-5 + gx * 1e-7);
-      }
-    }
-    const flowAcc = new Int32Array(N * N);
-    flowAcc.fill(1);
-    const order = new Int32Array(N * N);
-    for (let i = 0; i < N * N; i++) order[i] = i;
-    order.sort((a, b) => flowH[b] - flowH[a]); // 从高到低汇水
-    const dirs = [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
-    const dirDist = [1.414,1,1.414,1,1,1.414,1,1.414];
-    const flowTo = new Int32Array(N * N);
-    flowTo.fill(-1);
-    for (let k = 0; k < order.length; k++) {
-      const idx = order[k];
-      const gx = idx % N, gy = (idx / N) | 0;
-      if (gx === 0 || gy === 0 || gx === N - 1 || gy === N - 1) continue;
-      let bestSlope = 0, bestTo = -1;
-      const h0 = flowH[idx];
-      for (let d = 0; d < 8; d++) {
-        const nx = gx + dirs[d][0], ny = gy + dirs[d][1];
-        const ni = ny * N + nx;
-        const slope = (h0 - flowH[ni]) / dirDist[d];
-        if (slope > bestSlope) { bestSlope = slope; bestTo = ni; }
-      }
-      if (bestTo >= 0) {
-        flowTo[idx] = bestTo;
-        flowAcc[bestTo] += flowAcc[idx];
-      }
-    }
-    const autoRiverSegs = [];
-    const flowThresh = Math.max(18, Math.floor(N * N * 0.0065));
-    for (let i = 0; i < N * N; i++) {
-      if (flowAcc[i] >= flowThresh && flowTo[i] >= 0) {
-        const x1 = -1 + 2 * ((i % N) / (N - 1));
-        const y1 = -1 + 2 * (((i / N) | 0) / (N - 1));
-        const j = flowTo[i];
-        const x2 = -1 + 2 * ((j % N) / (N - 1));
-        const y2 = -1 + 2 * (((j / N) | 0) / (N - 1));
-        autoRiverSegs.push([x1, y1, grid[i], x2, y2, grid[j], Math.min(3.2, 1.1 + Math.log10(flowAcc[i] / flowThresh + 1) * 1.6)]);
-      }
-    }
+    const xiangInfo = degToShan(xiangDeg);
+    const zuoInfo = degToShan(xiangDeg + 180);
 
-    // 自动山脊（龙脉线）提取：局部凸起且高于周边均值，连成山脊段
-    const ridgeMask = new Uint8Array(N * N);
-    for (let gy = 2; gy < N - 2; gy++) {
-      for (let gx = 2; gx < N - 2; gx++) {
-        const idx = gy * N + gx;
-        const h = grid[idx];
-        const norm = (h - minH) / relief;
-        if (norm < 0.24) continue;
-        // 检查4条对称轴是否至少有1条是山脊截面的高点（两侧明显更低）
-        let isRidge = false;
-        const pairs = [[-2,0,2,0],[0,-2,0,2],[-2,-2,2,2],[-2,2,2,-2]];
-        for (let p = 0; p < 4; p++) {
-          const a = grid[(gy + pairs[p][1]) * N + (gx + pairs[p][0])];
-          const b = grid[(gy + pairs[p][3]) * N + (gx + pairs[p][2])];
-          if (h > a + relief * 0.018 && h > b + relief * 0.018) { isRidge = true; break; }
-        }
-        if (isRidge) ridgeMask[idx] = 1;
-      }
-    }
-    const ridgeSegs = [];
-    for (let gy = 2; gy < N - 2; gy++) {
-      for (let gx = 2; gx < N - 2; gx++) {
-        const i = gy * N + gx;
-        if (!ridgeMask[i]) continue;
-        const nb = [[1,0],[0,1],[1,1],[-1,1]];
-        for (let k = 0; k < nb.length; k++) {
-          const nx = gx + nb[k][0], ny = gy + nb[k][1];
-          const j = ny * N + nx;
-          if (ridgeMask[j]) {
-            ridgeSegs.push([
-              -1 + 2 * (gx / (N - 1)), -1 + 2 * (gy / (N - 1)), grid[i],
-              -1 + 2 * (nx / (N - 1)), -1 + 2 * (ny / (N - 1)), grid[j]
-            ]);
-          }
-        }
-      }
-    }
-
-    // 等高线提取（Marching Squares，生成 10~12 条立体等高线）
-    const contourLevels = 12;
-    const contourSegs = [];
-    for (let lv = 1; lv < contourLevels; lv++) {
-      const iso = minH + relief * (lv / contourLevels);
-      const major = (lv % 3 === 0);
-      for (let gy = 0; gy < N - 1; gy++) {
-        const y0 = -1 + 2 * (gy / (N - 1));
-        const y1 = -1 + 2 * ((gy + 1) / (N - 1));
-        for (let gx = 0; gx < N - 1; gx++) {
-          const x0 = -1 + 2 * (gx / (N - 1));
-          const x1 = -1 + 2 * ((gx + 1) / (N - 1));
-          const h00 = grid[gy * N + gx];
-          const h10 = grid[gy * N + gx + 1];
-          const h11 = grid[(gy + 1) * N + gx + 1];
-          const h01 = grid[(gy + 1) * N + gx];
-          const pts = [];
-          if ((h00 < iso) !== (h10 < iso)) { const t = (iso - h00) / (h10 - h00); pts.push([x0 + (x1 - x0) * t, y0]); }
-          if ((h10 < iso) !== (h11 < iso)) { const t = (iso - h10) / (h11 - h10); pts.push([x1, y0 + (y1 - y0) * t]); }
-          if ((h11 < iso) !== (h01 < iso)) { const t = (iso - h11) / (h01 - h11); pts.push([x1 + (x0 - x1) * t, y1]); }
-          if ((h01 < iso) !== (h00 < iso)) { const t = (iso - h01) / (h00 - h01); pts.push([x0, y1 + (y0 - y1) * t]); }
-          if (pts.length === 2) {
-            contourSegs.push([pts[0][0], pts[0][1], iso, pts[1][0], pts[1][1], iso, major ? 1 : 0]);
-          }
-        }
-      }
-    }
-
-    // 高度插值查询
-    function sampleH(x, y){
-      const fx = clamp((x + 1) * 0.5 * (N - 1), 0, N - 1.001);
-      const fy = clamp((y + 1) * 0.5 * (N - 1), 0, N - 1.001);
-      const ix = fx | 0, iy = fy | 0;
-      const dx = fx - ix, dy = fy - iy;
-      const a = grid[iy * N + ix], b = grid[iy * N + ix + 1];
-      const c = grid[(iy + 1) * N + ix], d = grid[(iy + 1) * N + ix + 1];
-      return (a * (1 - dx) + b * dx) * (1 - dy) + (c * (1 - dx) + d * dx) * dy;
-    }
-
-    return {
-      spec, N, grid, shade, minH, maxH, relief,
-      spanM: spec.spanM || 1200,
-      waterLevel: spec.waterLevel != null ? spec.waterLevel : null,
-      autoRiverSegs, ridgeSegs, contourSegs, sampleH
-    };
-  }
-
-  // ===== 360° 凹风环扫：在立极点扫描 24 山最大仰角，揪出显著缺口 =====
-  function scanAofeng(terrain, cx, cy){
-    const h0 = terrain.sampleH(cx, cy);
-    const spanM = terrain.spanM;
-    const angles = [];
+    // 24山格线 + 放射线 + 山字
     for (let i = 0; i < 24; i++) {
+      const edgeRad = (i * 15 - 7.5 - 90) * Math.PI / 180;
+      const rStart = showRays ? 22 : R_IN;
+      html += `<line x1="${(Math.cos(edgeRad)*rStart).toFixed(1)}" y1="${(Math.sin(edgeRad)*rStart).toFixed(1)}" x2="${(Math.cos(edgeRad)*R_OUT).toFixed(1)}" y2="${(Math.sin(edgeRad)*R_OUT).toFixed(1)}" stroke="#d4b16a" stroke-width="${showRays?0.65:0.9}" stroke-opacity="${showRays?0.36:0.55}"/>`;
+
       const deg = i * 15;
-      const rad = deg * Math.PI / 180;
-      const dx = Math.sin(rad), dy = -Math.cos(rad);
-      let maxElevAng = -90;
-      for (let s = 1; s <= 18; s++) {
-        const distNorm = s * 0.045;
-        const px = cx + dx * distNorm, py = cy + dy * distNorm;
-        if (px < -1 || px > 1 || py < -1 || py > 1) break;
-        const h = terrain.sampleH(px, py);
-        const distM = distNorm * (spanM * 0.5);
-        const ang = Math.atan2(h - h0, distM) * 180 / Math.PI;
-        if (ang > maxElevAng) maxElevAng = ang;
-      }
-      angles.push({ shan: S24[i], deg, elev: maxElevAng });
-    }
-    const avg = angles.reduce((a, b) => a + b.elev, 0) / 24;
-    // 判定凹风口：若某山仰角明显低于左右邻山均值（形成山脊凹缺）且自身偏低
-    const gaps = [];
-    for (let i = 0; i < 24; i++) {
-      const prev = angles[(i + 22) % 24].elev;
-      const next = angles[(i + 2) % 24].elev;
-      const cur = angles[i].elev;
-      const dip = ((prev + next) * 0.5) - cur;
-      const isGap = (dip >= 3.2 && cur < avg - 1.5) || (cur < -2.5 && avg > 2.0);
-      angles[i].isGap = isGap;
-      if (isGap) gaps.push(angles[i]);
-    }
-    return { angles, avg, gaps, h0 };
-  }
+      const rad = (deg - 90) * Math.PI / 180;
+      const s = S24[i];
+      const tx = Math.cos(rad) * ((R_OUT + R_MID) * 0.5);
+      const ty = Math.sin(rad) * ((R_OUT + R_MID) * 0.5);
+      const isX = s === xiangInfo.shan, isZ = s === zuoInfo.shan;
+      const fill = isX ? '#ff7d6b' : (isZ ? '#74c8e2' : '#f6ecd4');
+      html += `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" fill="${fill}" font-size="${(isX||isZ)?15:13.5}" font-weight="700" font-family="Songti SC,Noto Serif SC,serif" text-anchor="middle" dominant-baseline="central" transform="rotate(${deg} ${tx.toFixed(1)} ${ty.toFixed(1)})">${s}</text>`;
 
-  // ===== 在线任意经纬度拉取真山（AWS Terrarium 免费公开瓦片，CORS=*）=====
-  function latLonToFracTile(lat, lon, z){
-    const n = Math.pow(2, z);
-    const fx = (lon + 180) / 360 * n;
-    const lr = lat * Math.PI / 180;
-    const fy = (1 - Math.log(Math.tan(lr) + 1 / Math.cos(lr)) / Math.PI) / 2 * n;
-    return [fx, fy];
-  }
-  async function fetchLiveTerrain(lat, lon, spanKm, label){
-    const z = spanKm <= 5 ? 13 : 12;
-    const [fx, fy] = latLonToFracTile(lat, lon, z);
-    const mPerPx = 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, z);
-    const halfPx = (spanKm * 1000 / 2) / mPerPx;
-    const cx = fx * 256, cy = fy * 256;
-    const x0 = cx - halfPx, x1 = cx + halfPx, y0 = cy - halfPx, y1 = cy + halfPx;
-    const tx0 = Math.floor(x0 / 256), tx1 = Math.floor(x1 / 256);
-    const ty0 = Math.floor(y0 / 256), ty1 = Math.floor(y1 / 256);
-
-    const tileMap = new Map();
-    const tasks = [];
-    for (let ty = ty0; ty <= ty1; ty++) {
-      for (let tx = tx0; tx <= tx1; tx++) {
-        const key = `${tx}_${ty}`;
-        const url = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${tx}/${ty}.png`;
-        tasks.push(new Promise((resolve, reject) => {
-          const img = new Image();
-          img.crossOrigin = 'anonymous';
-          img.onload = () => {
-            const c = document.createElement('canvas');
-            c.width = 256; c.height = 256;
-            const ctx = c.getContext('2d');
-            ctx.drawImage(img, 0, 0);
-            tileMap.set(key, ctx.getImageData(0, 0, 256, 256).data);
-            resolve();
-          };
-          img.onerror = () => reject(new Error('海拔瓦片加载失败，请检查网络连接'));
-          img.src = url;
-        }));
+      // 八卦四正标记（内圈）
+      if (i % 3 === 0) {
+        const gua = ['坎北','艮东北','震东','巽东南','离南','坤西南','兑西','乾西北'][i / 3];
+        const gx = Math.cos(rad) * ((R_MID + R_IN) * 0.5);
+        const gy = Math.sin(rad) * ((R_MID + R_IN) * 0.5);
+        html += `<text x="${gx.toFixed(1)}" y="${gy.toFixed(1)}" fill="#d4b16a" font-size="9.5" font-weight="600" text-anchor="middle" dominant-baseline="central" transform="rotate(${deg} ${gx.toFixed(1)} ${gy.toFixed(1)})">${gua}</text>`;
       }
     }
-    await Promise.all(tasks);
 
-    const N = 65;
-    const rawGrid = new Float32Array(N * N);
-    for (let gy = 0; gy < N; gy++) {
-      const py = y0 + (y1 - y0) * (gy / (N - 1));
-      for (let gx = 0; gx < N; gx++) {
-        const px = x0 + (x1 - x0) * (gx / (N - 1));
-        const tx = Math.floor(px / 256), ty = Math.floor(py / 256);
-        const lx = clamp(Math.floor(px - tx * 256), 0, 255);
-        const ly = clamp(Math.floor(py - ty * 256), 0, 255);
-        const d = tileMap.get(`${tx}_${ty}`);
-        const off = (ly * 256 + lx) * 4;
-        rawGrid[gy * N + gx] = (d[off] * 256 + d[off + 1] + d[off + 2] / 256) - 32768;
-      }
-    }
-    return {
-      id: `live_${lat.toFixed(3)}_${lon.toFixed(3)}`,
-      name: label || `真山 (${lat.toFixed(3)}°N, ${lon.toFixed(3)}°E)`,
-      sub: `实时拉取 · 方圆 ${spanKm} 公里真实高程`,
-      lat, lon, spanM: Math.round(spanKm * 1000), n: N, rawGrid,
-      src: 'SRTM 30m 公开高程数据',
-      note: `当前为北纬 ${lat.toFixed(4)}°、东经 ${lon.toFixed(4)}° 周边方圆 ${spanKm} 公里真实山地地形。可开启「水路/龙脉」辨认水口与来脉，点击任意山坳架二十四山罗盘或拉剖面验高低。`,
-      poi: [{ name: '目标中心点', x: 0.5, y: 0.5, kind: 'xue' }]
-    };
+    // 坐山→朝向 天心红线
+    const xr = (xiangDeg - 90) * Math.PI / 180;
+    const x1 = Math.cos(xr) * -194, y1 = Math.sin(xr) * -194;
+    const x2 = Math.cos(xr) * 194, y2 = Math.sin(xr) * 194;
+    html += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#ff6b57" stroke-width="2" stroke-opacity="0.92" stroke-dasharray="6 3"/>`;
+    html += `<circle cx="${(Math.cos(xr)*188).toFixed(1)}" cy="${(Math.sin(xr)*188).toFixed(1)}" r="4.5" fill="#ff6b57" stroke="#fff" stroke-width="1.2"/>`;
+    svg.innerHTML = html;
   }
 
-  // ===== 主应用控制器 =====
+  // ===== 主应用 =====
   function createApp(){
-    const models = (typeof SHAPAN_MODELS !== 'undefined') ? SHAPAN_MODELS : [];
-    const reals = (typeof SHAPAN_REAL !== 'undefined') ? SHAPAN_REAL : [];
-
-    // 存档：记录通关进度
-    let saved = { cleared: {} };
-    try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{"cleared":{}}') || { cleared: {} }; } catch(e){}
-    if (!saved.cleared) saved.cleared = {};
-    function saveState(){ try { localStorage.setItem(STORAGE_KEY, JSON.stringify(saved)); } catch(e){} }
-
+    const $ = s => document.querySelector(s);
     const state = {
-      tab: 'models',          // 'models' | 'real'
-      cat: '全部',
-      terrain: null,
-      palette: 'qinglv',
-      yaw: -0.52,             // 弧度（0=正北朝上）
-      pitch: 0.68,            // 弧度（0.28=平斜，1.38=近俯视）
-      zoom: 1.0,
-      exag: 1.35,             // 起伏夸张倍率
-      eyeMode: false,         // 站穴平视模式
-      mode: 'browse',         // 'browse' | 'quiz' | 'profile' | 'luopan'
-      layers: { contour: true, ridge: false, river: true, labels: true, compass: false, aofeng: false },
-      // 当前立极点 & 罗盘参数
-      point: { x: 0, y: 0 },
-      bearing: 180,           // 朝向度数（默认坐北朝南 = 180°午向）
-      liqi: { long: '', lai: [], qu: [], feng: [] },
-      pickRole: '',           // 在罗盘模式下点击地形采集的目标：'long'|'lai'|'qu'|'feng'
-      // 剖面两点
-      profilePts: null,       // [x1,y1,x2,y2]
-      profilePending: null,   // [x1,y1] 等待点第二点
-      // 闯关状态
-      quizStep: 0,
-      quizFeedback: null,
-      quizClick: null,
-      // 凹风扫描缓存
-      aofengCache: null
+      base: 'sat',          // 'sat' | 'topo'
+      hill: true,
+      labels: true,
+      rays: true,
+      compassOn: true,
+      is3D: true,
+      exag: 1.6,
+      alpha: 0.88,
+      xiangDeg: 180,        // 默认子山午向
+      liji: null,           // {lng, lat}
+      pickMode: '',         // '' | 'prof1' | 'prof2' | 'long' | 'lai' | 'qu' | 'feng'
+      profStart: null,
+      liqi: { long: '', lai: [], qu: [], feng: [] }
     };
 
-    const $ = s => document.querySelector(s);
-    const canvas = $('#stage');
-    const ctx = canvas ? canvas.getContext('2d') : null;
-    const profCanvas = $('#profile-canvas');
-    const profCtx = profCanvas ? profCanvas.getContext('2d') : null;
+    let map = null;
+    let toastTimer = null;
 
-    // 投影参数缓存（供点击拾取用）
-    let projCache = { W: 600, H: 400, cx: 300, cy: 200, scale: 200, cosY: 1, sinY: 0, cosP: 1, sinP: 0, zScale: 1 };
-
-    function project(x, y, h){
-      const t = state.terrain;
-      const z = ((h - t.minH) / t.relief - 0.35) * 0.58 * state.exag;
-      // 绕Z旋转 yaw，再绕X俯仰 pitch
-      const rx = x * projCache.cosY - y * projCache.sinY;
-      const ry = x * projCache.sinY + y * projCache.cosY;
-      const py = ry * projCache.sinP - z * projCache.cosP;
-      const pz = ry * projCache.cosP + z * projCache.sinP;
-      const persp = 3.6 / (3.6 - pz * 0.65);
-      return [
-        projCache.cx + rx * projCache.scale * persp,
-        projCache.cy + py * projCache.scale * persp,
-        pz
-      ];
+    function toast(msg, ms){
+      const el = $('#toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.add('on');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('on'), ms || 2400);
     }
 
-    // 屏幕坐标反拾取地形 (x, y) ∈ [-1, 1]
-    function pickTerrain(sx, sy){
-      const t = state.terrain;
-      if (!t) return null;
-      const N = t.N;
-      let bestDist = 26, bestX = 0, bestY = 0, bestDepth = -999;
-      // 粗筛最近顶点（隔2格）再精筛周围
-      let bi = -1, bj = -1;
-      for (let gy = 0; gy < N; gy += 2) {
-        const y = -1 + 2 * (gy / (N - 1));
-        for (let gx = 0; gx < N; gx += 2) {
-          const x = -1 + 2 * (gx / (N - 1));
-          const p = project(x, y, t.grid[gy * N + gx]);
-          const d = Math.hypot(p[0] - sx, p[1] - sy);
-          if (d < bestDist || (d < 14 && p[2] > bestDepth)) {
-            bestDist = d; bestDepth = p[2]; bi = gx; bj = gy; bestX = x; bestY = y;
-          }
-        }
+    function updateCompassTransform(){
+      const svg = $('#compass-svg');
+      if (!svg || !map) return;
+      const b = map.getBearing();
+      svg.style.transform = `rotate(${-b}deg)`;
+      svg.style.opacity = String(state.alpha);
+      const xiang = degToShan(state.xiangDeg);
+      const zuo = degToShan(state.xiangDeg + 180);
+      if ($('#hud-zx')) {
+        $('#hud-zx').innerHTML = `罗盘 <b>${zuo.shan}山${xiang.shan}向</b> · ${xiang.deg}°` + (xiang.riding ? ` <span class="bad">骑线${xiang.riding}</span>` : '');
       }
-      if (bi < 0) return null;
-      for (let gy = Math.max(0, bj - 2); gy <= Math.min(N - 1, bj + 2); gy++) {
-        const y = -1 + 2 * (gy / (N - 1));
-        for (let gx = Math.max(0, bi - 2); gx <= Math.min(N - 1, bi + 2); gx++) {
-          const x = -1 + 2 * (gx / (N - 1));
-          const p = project(x, y, t.grid[gy * N + gx]);
-          const d = Math.hypot(p[0] - sx, p[1] - sy);
-          if (d < bestDist) { bestDist = d; bestX = x; bestY = y; }
-        }
-      }
-      return { x: bestX, y: bestY, h: t.sampleH(bestX, bestY) };
+      if ($('#val-xiang')) $('#val-xiang').textContent = `${zuo.shan}山${xiang.shan}向`;
     }
 
-    // ===== 渲染 3D 地形 =====
-    function render(){
-      if (!canvas || !ctx || !state.terrain) return;
-      const rect = canvas.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const W = Math.max(300, Math.round(rect.width || 600));
-      const H = Math.max(260, Math.round(rect.height || 380));
-      if (canvas.width !== W * dpr || canvas.height !== H * dpr) {
-        canvas.width = W * dpr;
-        canvas.height = H * dpr;
+    function updateCenterElev(){
+      if (!map || !$('#hud-elev')) return;
+      const c = map.getCenter();
+      const elev = typeof map.queryTerrainElevation === 'function' ? map.queryTerrainElevation(c, { exaggerated: false }) : null;
+      if (elev != null && isFinite(elev)) {
+        $('#hud-elev').innerHTML = `中心海拔 <b>${Math.round(elev)}m</b> · ${c.lat.toFixed(4)}°N, ${c.lng.toFixed(4)}°E`;
+      } else {
+        $('#hud-elev').innerHTML = `中心 <b>${c.lat.toFixed(4)}°N, ${c.lng.toFixed(4)}°E</b>`;
       }
-      ctx.save();
-      ctx.scale(dpr, dpr);
-
-      if (state.eyeMode) {
-        renderEyeView(W, H);
-        ctx.restore();
-        return;
-      }
-
-      const pal = PALETTES[state.palette] || PALETTES.qinglv;
-      // 背景渐变
-      const bg = ctx.createRadialGradient(W * 0.5, H * 0.35, 20, W * 0.5, H * 0.5, Math.max(W, H) * 0.78);
-      bg.addColorStop(0, pal.bg1);
-      bg.addColorStop(1, pal.bg0);
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, W, H);
-
-      const t = state.terrain;
-      const N = t.N;
-      const baseScale = Math.min(W, H) * 0.44 * state.zoom;
-      projCache = {
-        W, H, cx: W * 0.5, cy: H * 0.54, scale: baseScale,
-        cosY: Math.cos(state.yaw), sinY: Math.sin(state.yaw),
-        cosP: Math.cos(state.pitch), sinP: Math.sin(state.pitch)
-      };
-
-      // 预计算全部网格点投影
-      const px = new Float32Array(N * N);
-      const py = new Float32Array(N * N);
-      for (let gy = 0; gy < N; gy++) {
-        const y = -1 + 2 * (gy / (N - 1));
-        for (let gx = 0; gx < N; gx++) {
-          const x = -1 + 2 * (gx / (N - 1));
-          const p = project(x, y, t.grid[gy * N + gx]);
-          px[gy * N + gx] = p[0];
-          py[gy * N + gx] = p[1];
-        }
-      }
-
-      // O(1) 画家排序：由远及近遍历四方网格
-      const yStart = projCache.cosY >= 0 ? 0 : N - 2;
-      const yEnd = projCache.cosY >= 0 ? N - 1 : -1;
-      const yStep = projCache.cosY >= 0 ? 1 : -1;
-      const xStart = projCache.sinY >= 0 ? 0 : N - 2;
-      const xEnd = projCache.sinY >= 0 ? N - 1 : -1;
-      const xStep = projCache.sinY >= 0 ? 1 : -1;
-
-      for (let gy = yStart; gy !== yEnd; gy += yStep) {
-        for (let gx = xStart; gx !== xEnd; gx += xStep) {
-          const i00 = gy * N + gx;
-          const i10 = i00 + 1;
-          const i01 = i00 + N;
-          const i11 = i01 + 1;
-          const hAvg = (t.grid[i00] + t.grid[i10] + t.grid[i01] + t.grid[i11]) * 0.25;
-          const sh = (t.shade[i00] + t.shade[i10] + t.shade[i01] + t.shade[i11]) * 0.25;
-          let rgb;
-          if (t.waterLevel !== null && hAvg <= t.waterLevel) {
-            rgb = pal.water;
-          } else {
-            rgb = samplePalette(pal, (hAvg - t.minH) / t.relief);
-          }
-          const r = clamp((rgb[0] * sh) | 0, 0, 255);
-          const g = clamp((rgb[1] * sh) | 0, 0, 255);
-          const b = clamp((rgb[2] * sh) | 0, 0, 255);
-          const col = `rgb(${r},${g},${b})`;
-          ctx.fillStyle = col;
-          ctx.strokeStyle = col;
-          ctx.lineWidth = 0.6;
-          ctx.beginPath();
-          ctx.moveTo(px[i00], py[i00]);
-          ctx.lineTo(px[i10], py[i10]);
-          ctx.lineTo(px[i11], py[i11]);
-          ctx.lineTo(px[i01], py[i01]);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-        }
-      }
-
-      // 沙盘底座侧边（立体切块感）
-      drawSkirt(px, py, N, pal.skirt);
-
-      // 图层1：等高线
-      if (state.layers.contour) {
-        ctx.lineCap = 'round';
-        for (let m = 0; m < 2; m++) {
-          ctx.strokeStyle = m ? pal.contourMajor : pal.contour;
-          ctx.lineWidth = m ? 1.15 : 0.65;
-          ctx.beginPath();
-          const segs = t.contourSegs;
-          for (let i = 0; i < segs.length; i++) {
-            const s = segs[i];
-            if (s[6] !== m) continue;
-            const a = project(s[0], s[1], s[2] + t.relief * 0.004);
-            const b = project(s[3], s[4], s[5] + t.relief * 0.004);
-            ctx.moveTo(a[0], a[1]);
-            ctx.lineTo(b[0], b[1]);
-          }
-          ctx.stroke();
-        }
-      }
-
-      // 图层2：水路线
-      if (state.layers.river) {
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        if (t.spec.rivers && t.spec.rivers.length) {
-          ctx.strokeStyle = pal.river;
-          ctx.lineWidth = 3.0;
-          t.spec.rivers.forEach(rawLine => {
-            // 2次 Chaikin 曲线平滑，让河道自然蜿蜒
-            let line = rawLine;
-            for (let pass = 0; pass < 2; pass++) {
-              const next = [line[0]];
-              for (let i = 0; i < line.length - 1; i++) {
-                const a = line[i], b = line[i + 1];
-                next.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25]);
-                next.push([a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
-              }
-              next.push(line[line.length - 1]);
-              line = next;
-            }
-            ctx.beginPath();
-            line.forEach((pt, idx) => {
-              const p = project(pt[0], pt[1], t.sampleH(pt[0], pt[1]) + t.relief * 0.012);
-              if (idx === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
-            });
-            ctx.stroke();
-          });
-        } else {
-          // 真山自动水系（D8 汇流）
-          ctx.strokeStyle = pal.river;
-          const segs = t.autoRiverSegs;
-          for (let i = 0; i < segs.length; i++) {
-            const s = segs[i];
-            const a = project(s[0], s[1], s[2] + t.relief * 0.012);
-            const b = project(s[3], s[4], s[5] + t.relief * 0.012);
-            ctx.lineWidth = s[6];
-            ctx.beginPath();
-            ctx.moveTo(a[0], a[1]);
-            ctx.lineTo(b[0], b[1]);
-            ctx.stroke();
-          }
-        }
-      }
-
-      // 图层3：龙脉山脊线
-      if (state.layers.ridge) {
-        ctx.strokeStyle = pal.ridge;
-        ctx.lineWidth = 2.0;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        const segs = t.ridgeSegs;
-        for (let i = 0; i < segs.length; i++) {
-          const s = segs[i];
-          const a = project(s[0], s[1], s[2] + t.relief * 0.015);
-          const b = project(s[3], s[4], s[5] + t.relief * 0.015);
-          ctx.moveTo(a[0], a[1]);
-          ctx.lineTo(b[0], b[1]);
-        }
-        ctx.stroke();
-      }
-
-      // 图层4：凹风360°环扫扇区
-      if (state.layers.aofeng) {
-        drawAofengOverlay();
-      }
-
-      // 图层5：3D 投影地盘二十四山罗盘
-      if (state.layers.compass || state.mode === 'luopan') {
-        drawCompass3D();
-      }
-
-      // 剖面切线
-      if (state.profilePts && (state.mode === 'profile' || $('#profile-box').classList.contains('on'))) {
-        drawProfileLine();
-      }
-      if (state.profilePending) {
-        const pp = state.profilePending;
-        const p = project(pp[0], pp[1], t.sampleH(pp[0], pp[1]) + t.relief * 0.02);
-        ctx.fillStyle = '#f2c15a';
-        ctx.beginPath(); ctx.arc(p[0], p[1], 5, 0, Math.PI * 2); ctx.fill();
-      }
-
-      // 当前立极点标针
-      if (state.mode !== 'quiz') {
-        const pt = state.point;
-        const hp = t.sampleH(pt.x, pt.y);
-        const pBase = project(pt.x, pt.y, hp);
-        const pTop = project(pt.x, pt.y, hp + t.relief * 0.14);
-        ctx.strokeStyle = '#f4d27e';
-        ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(pBase[0], pBase[1]); ctx.lineTo(pTop[0], pTop[1]); ctx.stroke();
-        ctx.fillStyle = '#c84b36';
-        ctx.beginPath(); ctx.arc(pTop[0], pTop[1], 5.5, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#fff3d2'; ctx.lineWidth = 1.5; ctx.stroke();
-      }
-
-      // 闯关点击反馈点
-      if (state.mode === 'quiz' && state.quizClick) {
-        const q = state.quizClick;
-        const p = project(q.x, q.y, t.sampleH(q.x, q.y) + t.relief * 0.02);
-        ctx.fillStyle = q.ok ? '#68c48d' : '#e05d4b';
-        ctx.beginPath(); ctx.arc(p[0], p[1], 7, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
-      }
-
-      // 图层6：教材地标（闯关模式自动隐藏，防剧透！）
-      if (state.layers.labels && state.mode !== 'quiz') {
-        drawMarkers();
-      }
-
-      // 右上角迷你指北针（随旋转实时转）
-      drawNorthBadge(W);
-
-      ctx.restore();
     }
 
-    function drawSkirt(px, py, N, color){
-      const t = state.terrain;
-      const baseH = t.minH - t.relief * 0.18;
-      ctx.fillStyle = color;
-      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-      ctx.lineWidth = 0.8;
-      const edges = [
-        { list: Array.from({length: N}, (_, gx) => [gx, N - 1]), show: projCache.cosY >= -0.25 },
-        { list: Array.from({length: N}, (_, gx) => [gx, 0]), show: projCache.cosY <= 0.25 },
-        { list: Array.from({length: N}, (_, gy) => [N - 1, gy]), show: projCache.sinY >= -0.25 },
-        { list: Array.from({length: N}, (_, gy) => [0, gy]), show: projCache.sinY <= 0.25 },
-      ];
-      edges.forEach(e => {
-        if (!e.show) return;
-        ctx.beginPath();
-        e.list.forEach(([gx, gy], idx) => {
-          const x = px[gy * N + gx], y = py[gy * N + gx];
-          if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-        });
-        for (let k = e.list.length - 1; k >= 0; k--) {
-          const [gx, gy] = e.list[k];
-          const p = project(-1 + 2 * (gx / (N - 1)), -1 + 2 * (gy / (N - 1)), baseH);
-          ctx.lineTo(p[0], p[1]);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      });
+    function redrawCompass(){
+      buildCompassSVG($('#compass-svg'), state.rays, state.xiangDeg);
+      updateCompassTransform();
     }
 
-    function drawCompass3D(){
-      const t = state.terrain;
-      const cx = state.point.x, cy = state.point.y;
-      const baseH = t.sampleH(cx, cy) + t.relief * 0.04;
-      const R = 0.44;
-      const Rin = 0.30;
-
-      // 外圈与内圈（3D投影椭圆环）
-      [R, Rin].forEach((rad, ri) => {
-        ctx.beginPath();
-        for (let k = 0; k <= 48; k++) {
-          const a = (k / 48) * Math.PI * 2;
-          const p = project(cx + Math.sin(a) * rad, cy - Math.cos(a) * rad, baseH);
-          if (k === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
-        }
-        ctx.closePath();
-        if (ri === 0) {
-          ctx.fillStyle = 'rgba(18, 22, 26, 0.42)';
-          ctx.fill();
-        }
-        ctx.strokeStyle = ri === 0 ? 'rgba(217,184,119,0.88)' : 'rgba(217,184,119,0.45)';
-        ctx.lineWidth = ri === 0 ? 1.6 : 1;
-        ctx.stroke();
-      });
-
-      // 24山格线与山字
-      ctx.font = '600 10px "Songti SC","Noto Serif SC",serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const xiangInfo = degToShan(state.bearing);
-      const zuoInfo = degToShan(state.bearing + 180);
-      for (let i = 0; i < 24; i++) {
-        const edgeA = (i * 15 - 7.5) * Math.PI / 180;
-        const p1 = project(cx + Math.sin(edgeA) * Rin, cy - Math.cos(edgeA) * Rin, baseH);
-        const p2 = project(cx + Math.sin(edgeA) * R, cy - Math.cos(edgeA) * R, baseH);
-        ctx.strokeStyle = 'rgba(217,184,119,0.28)';
-        ctx.lineWidth = 0.8;
-        ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.stroke();
-
-        const midA = i * 15 * Math.PI / 180;
-        const pm = project(cx + Math.sin(midA) * ((R + Rin) * 0.5), cy - Math.cos(midA) * ((R + Rin) * 0.5), baseH);
-        const s = S24[i];
-        ctx.fillStyle = s === xiangInfo.shan ? '#ff7c68' : (s === zuoInfo.shan ? '#8fd3e0' : '#f1e4c6');
-        ctx.fillText(s, pm[0], pm[1]);
-      }
-
-      // 坐山→朝向 天心红线
-      const bRad = state.bearing * Math.PI / 180;
-      const pXiang = project(cx + Math.sin(bRad) * (R + 0.14), cy - Math.cos(bRad) * (R + 0.14), baseH);
-      const pZuo = project(cx - Math.sin(bRad) * (R + 0.08), cy + Math.cos(bRad) * (R + 0.08), baseH);
-      ctx.strokeStyle = '#e85a46';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.moveTo(pZuo[0], pZuo[1]); ctx.lineTo(pXiang[0], pXiang[1]); ctx.stroke();
-      ctx.fillStyle = '#ff7c68';
-      ctx.beginPath(); ctx.arc(pXiang[0], pXiang[1], 4.2, 0, Math.PI * 2); ctx.fill();
-    }
-
-    function drawAofengOverlay(){
-      const t = state.terrain;
-      const scan = state.aofengCache || scanAofeng(t, state.point.x, state.point.y);
-      state.aofengCache = scan;
-      const cx = state.point.x, cy = state.point.y;
-      const baseH = t.sampleH(cx, cy) + t.relief * 0.05;
-      const R = 0.56;
-      const p0 = project(cx, cy, baseH);
-      scan.angles.forEach(a => {
-        const a1 = (a.deg - 7.5) * Math.PI / 180;
-        const a2 = (a.deg + 7.5) * Math.PI / 180;
-        const p1 = project(cx + Math.sin(a1) * R, cy - Math.cos(a1) * R, baseH);
-        const p2 = project(cx + Math.sin(a2) * R, cy - Math.cos(a2) * R, baseH);
-        ctx.beginPath();
-        ctx.moveTo(p0[0], p0[1]);
-        ctx.lineTo(p1[0], p1[1]);
-        ctx.lineTo(p2[0], p2[1]);
-        ctx.closePath();
-        ctx.fillStyle = a.isGap ? 'rgba(224,84,64,0.42)' : 'rgba(112,178,136,0.12)';
-        ctx.fill();
-        if (a.isGap) {
-          ctx.strokeStyle = 'rgba(255,112,92,0.85)';
-          ctx.lineWidth = 1.4;
-          ctx.stroke();
-        }
-      });
-    }
-
-    function drawProfileLine(){
-      const t = state.terrain;
-      const [x1, y1, x2, y2] = state.profilePts;
-      ctx.strokeStyle = '#ffd166';
-      ctx.lineWidth = 2.4;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      for (let i = 0; i <= 32; i++) {
-        const f = i / 32;
-        const x = x1 + (x2 - x1) * f, y = y1 + (y2 - y1) * f;
-        const p = project(x, y, t.sampleH(x, y) + t.relief * 0.02);
-        if (i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
-      }
-      ctx.stroke();
-      ctx.setLineDash([]);
-      [[x1, y1, '起'], [x2, y2, '止']].forEach(([x, y, lab]) => {
-        const p = project(x, y, t.sampleH(x, y) + t.relief * 0.03);
-        ctx.fillStyle = '#ffd166';
-        ctx.beginPath(); ctx.arc(p[0], p[1], 7, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#14171a';
-        ctx.font = '700 10px sans-serif';
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(lab, p[0], p[1]);
-      });
-    }
-
-    function drawMarkers(){
-      const t = state.terrain;
-      const list = t.spec.markers || (t.spec.poi ? t.spec.poi.map(p => ({ x: p.x * 2 - 1, y: p.y * 2 - 1, label: p.name, kind: p.kind })) : []);
-      if (!list.length) return;
-      ctx.font = '600 11.5px "PingFang SC","Noto Sans SC",sans-serif';
-      const colors = { xue: '#6ec490', long: '#e2bc72', guoxia: '#f4c95d', sha: '#8db8d8', shui: '#5cc4e8', xiong: '#e06c5a' };
-      list.forEach(m => {
-        const h = t.sampleH(m.x, m.y);
-        const p0 = project(m.x, m.y, h);
-        const p1 = project(m.x, m.y, h + t.relief * 0.14);
-        const col = colors[m.kind] || '#d9b877';
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
-        ctx.fillStyle = col;
-        ctx.beginPath(); ctx.arc(p0[0], p0[1], 3.2, 0, Math.PI * 2); ctx.fill();
-
-        const tw = ctx.measureText(m.label).width + 12;
-        const bx = p1[0] - tw * 0.5, by = p1[1] - 20;
-        ctx.fillStyle = 'rgba(14,18,20,0.82)';
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 1;
-        roundRect(ctx, bx, by, tw, 20, 10);
-        ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#f5f2ea';
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(m.label, p1[0], by + 10);
-      });
-    }
-
-    function drawNorthBadge(W){
-      const x = W - 34, y = 34, r = 18;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.fillStyle = 'rgba(14,18,20,0.74)';
-      ctx.strokeStyle = 'rgba(217,184,119,0.45)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.rotate(state.yaw);
-      ctx.fillStyle = '#e05a47';
-      ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(-4, 0); ctx.lineTo(4, 0); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#9aa3a8';
-      ctx.beginPath(); ctx.moveTo(0, 13); ctx.lineTo(-4, 0); ctx.lineTo(4, 0); ctx.closePath(); ctx.fill();
-      ctx.restore();
-      ctx.fillStyle = '#f0dec0';
-      ctx.font = '700 9px sans-serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('北', x + Math.sin(state.yaw) * 24, y - Math.cos(state.yaw) * 24);
-    }
-
-    // ===== 站穴平视模式（第一人称 150° 视野看朝案，带「高不过眉、低不过膝」参考线）=====
-    function renderEyeView(W, H){
-      const t = state.terrain;
-      const cx = state.point.x, cy = state.point.y;
-      const eyeH = t.sampleH(cx, cy) + 2.0; // 人站立眼高约 +2m
-      const sky = ctx.createLinearGradient(0, 0, 0, H);
-      sky.addColorStop(0, '#101d26');
-      sky.addColorStop(0.55, '#2b424c');
-      sky.addColorStop(1, '#1d2724');
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, W, H);
-
-      const fov = 140; // 左右共140°视野
-      const horizonY = H * 0.56;
-      const pxPerDeg = H / 48; // 垂直视角约48°
-      const layers = [
-        { dist: 0.95, col: '#2c4146' },
-        { dist: 0.68, col: '#355350' },
-        { dist: 0.44, col: '#456858' },
-        { dist: 0.24, col: '#5a7e60' },
-        { dist: 0.11, col: '#6d8a64' }
-      ];
-      layers.forEach(lay => {
-        ctx.beginPath();
-        ctx.moveTo(0, H);
-        const cols = 100;
-        for (let i = 0; i <= cols; i++) {
-          const sx = (i / cols) * W;
-          const deg = state.bearing - fov * 0.5 + (i / cols) * fov;
-          const rad = deg * Math.PI / 180;
-          const dx = Math.sin(rad), dy = -Math.cos(rad);
-          let bestAng = -35;
-          for (let s = 1; s <= 12; s++) {
-            const dn = lay.dist * (s / 12);
-            const px = cx + dx * dn, py = cy + dy * dn;
-            if (px < -1 || px > 1 || py < -1 || py > 1) break;
-            const h = t.sampleH(px, py);
-            const distM = Math.max(15, dn * (t.spanM * 0.5));
-            const ang = Math.atan2(h - eyeH, distM) * 180 / Math.PI;
-            if (ang > bestAng) bestAng = ang;
-          }
-          const sy = clamp(horizonY - bestAng * pxPerDeg, 16, H - 10);
-          ctx.lineTo(sx, sy);
-        }
-        ctx.lineTo(W, H);
-        ctx.closePath();
-        ctx.fillStyle = lay.col;
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(235,215,175,0.22)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      });
-
-      // 教材「高不过眉（+6°）、平视（0°）、低不过膝（-8°）」参照线
-      const refs = [
-        { ang: 6, label: '高不过眉 (+6°)', col: 'rgba(232,126,104,0.85)' },
-        { ang: 0, label: '人眼平视线 (0°)', col: 'rgba(244,210,126,0.9)' },
-        { ang: -8, label: '低不过膝 (-8°)', col: 'rgba(130,202,168,0.85)' }
-      ];
-      ctx.font = '600 11px "PingFang SC",sans-serif';
-      refs.forEach(r => {
-        const y = horizonY - r.ang * pxPerDeg;
-        ctx.strokeStyle = r.col;
-        ctx.setLineDash([5, 4]);
-        ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = r.col;
-        ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-        ctx.fillText(r.label, 10, y - 3);
-      });
-
-      // 顶部方位标尺
-      const xiang = degToShan(state.bearing);
-      ctx.fillStyle = 'rgba(14,18,20,0.72)';
-      ctx.fillRect(0, 0, W, 30);
-      ctx.fillStyle = '#f4d27e';
-      ctx.font = '600 12px "Songti SC",serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(`站穴平视 · 朝向「${xiang.shan}」(${xiang.deg}°) · 左右拖动可环顾四周`, W * 0.5, 15);
-    }
-
-    // ===== 渲染高低切面图 =====
-    function renderProfile(){
-      if (!profCanvas || !profCtx || !state.terrain || !state.profilePts) return;
-      const t = state.terrain;
-      const [x1, y1, x2, y2] = state.profilePts;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const W = Math.max(280, Math.round(profCanvas.getBoundingClientRect().width || 480));
-      const H = 148;
-      profCanvas.width = W * dpr; profCanvas.height = H * dpr;
-      profCtx.save();
-      profCtx.scale(dpr, dpr);
-      profCtx.fillStyle = '#151a1d';
-      profCtx.fillRect(0, 0, W, H);
-
-      const samples = 64;
+    // ===== 渲染真实海拔剖面图 =====
+    function runProfile(p1, p2){
+      if (!map || typeof map.queryTerrainElevation !== 'function') return;
+      const samples = 60;
       const hs = [];
-      let mn = Infinity, mx = -Infinity;
       for (let i = 0; i <= samples; i++) {
         const f = i / samples;
-        const h = t.sampleH(x1 + (x2 - x1) * f, y1 + (y2 - y1) * f);
-        hs.push(h);
-        if (h < mn) mn = h;
-        if (h > mx) mx = h;
+        const lng = p1.lng + (p2.lng - p1.lng) * f;
+        const lat = p1.lat + (p2.lat - p1.lat) * f;
+        const e = map.queryTerrainElevation({ lng, lat }, { exaggerated: false });
+        hs.push(e != null && isFinite(e) ? e : 0);
       }
-      const padL = 38, padR = 14, padT = 18, padB = 24;
-      const cw = W - padL - padR, ch = H - padT - padB;
-      const spanH = Math.max(5, mx - mn);
+      // 在3D卫星图上画出剖面红金切线
+      if (map.getSource('overlay-line')) {
+        map.getSource('overlay-line').setData({
+          type: 'Feature',
+          geometry: { type: 'LineString', coordinates: [[p1.lng, p1.lat], [p2.lng, p2.lat]] }
+        });
+      }
+      drawProfileCanvas(hs, p1, p2);
+    }
 
-      // 网格与标尺
-      profCtx.strokeStyle = 'rgba(255,255,255,0.08)';
-      profCtx.fillStyle = '#9aa3a0';
-      profCtx.font = '10px sans-serif';
-      profCtx.textAlign = 'right'; profCtx.textBaseline = 'middle';
+    function drawProfileCanvas(hs, p1, p2){
+      const cv = $('#prof-canvas');
+      if (!cv) return;
+      const ctx = cv.getContext('2d');
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const W = Math.max(260, Math.round(cv.getBoundingClientRect().width || 380));
+      const H = 132;
+      cv.width = W * dpr; cv.height = H * dpr;
+      ctx.save(); ctx.scale(dpr, dpr);
+      ctx.fillStyle = '#0c1116'; ctx.fillRect(0, 0, W, H);
+
+      const mn = Math.min(...hs), mx = Math.max(...hs), span = Math.max(5, mx - mn);
+      const padL = 38, padR = 12, padT = 16, padB = 22;
+      const cw = W - padL - padR, ch = H - padT - padB;
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillStyle = '#8e99a4'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
       for (let g = 0; g <= 2; g++) {
         const y = padT + ch * (g / 2);
-        profCtx.beginPath(); profCtx.moveTo(padL, y); profCtx.lineTo(W - padR, y); profCtx.stroke();
-        profCtx.fillText(Math.round(mx - spanH * (g / 2)) + 'm', padL - 5, y);
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+        ctx.fillText(Math.round(mx - span * (g / 2)) + 'm', padL - 5, y);
       }
 
-      // 填充山体剖面
-      profCtx.beginPath();
-      profCtx.moveTo(padL, padT + ch);
+      ctx.beginPath();
+      ctx.moveTo(padL, padT + ch);
       hs.forEach((h, i) => {
-        const x = padL + (i / samples) * cw;
-        const y = padT + (1 - (h - mn) / spanH) * ch;
-        profCtx.lineTo(x, y);
+        ctx.lineTo(padL + (i / (hs.length - 1)) * cw, padT + (1 - (h - mn) / span) * ch);
       });
-      profCtx.lineTo(padL + cw, padT + ch);
-      profCtx.closePath();
-      const grad = profCtx.createLinearGradient(0, padT, 0, padT + ch);
-      grad.addColorStop(0, 'rgba(184,154,103,0.45)');
-      grad.addColorStop(1, 'rgba(72,118,98,0.12)');
-      profCtx.fillStyle = grad;
-      profCtx.fill();
+      ctx.lineTo(padL + cw, padT + ch); ctx.closePath();
+      const grd = ctx.createLinearGradient(0, padT, 0, padT + ch);
+      grd.addColorStop(0, 'rgba(212,177,106,0.48)');
+      grd.addColorStop(1, 'rgba(72,126,104,0.1)');
+      ctx.fillStyle = grd; ctx.fill();
 
-      profCtx.strokeStyle = '#e2be78';
-      profCtx.lineWidth = 2;
-      profCtx.beginPath();
+      ctx.strokeStyle = '#f4dfad'; ctx.lineWidth = 2;
+      ctx.beginPath();
       hs.forEach((h, i) => {
-        const x = padL + (i / samples) * cw;
-        const y = padT + (1 - (h - mn) / spanH) * ch;
-        if (i === 0) profCtx.moveTo(x, y); else profCtx.lineTo(x, y);
+        const x = padL + (i / (hs.length - 1)) * cw, y = padT + (1 - (h - mn) / span) * ch;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       });
-      profCtx.stroke();
+      ctx.stroke();
 
-      // 起点→终点视线虚线
-      const yStart = padT + (1 - (hs[0] - mn) / spanH) * ch;
-      const yEnd = padT + (1 - (hs[samples] - mn) / spanH) * ch;
-      profCtx.strokeStyle = 'rgba(232,108,90,0.65)';
-      profCtx.setLineDash([4, 4]);
-      profCtx.lineWidth = 1.1;
-      profCtx.beginPath(); profCtx.moveTo(padL, yStart); profCtx.lineTo(padL + cw, yEnd); profCtx.stroke();
-      profCtx.setLineDash([]);
-
-      // 计算距离、高差、凹凸判断
-      const distM = Math.round(Math.hypot(x2 - x1, y2 - y1) * (t.spanM * 0.5));
-      const dh = Math.round(hs[samples] - hs[0]);
-      const midH = hs[samples >> 1];
-      const lineMid = (hs[0] + hs[samples]) * 0.5;
-      const convex = midH > lineMid + spanH * 0.12 ? '中段微凸（似脉/起泡）' :
-                     midH < lineMid - spanH * 0.12 ? '中段下凹（似沟/堂洼）' : '中段平缓';
-      const deg = bearingFromXY(x1, y1, x2, y2);
-      const sh = degToShan(deg);
-      const infoEl = $('#profile-info');
-      if (infoEl) {
-        infoEl.innerHTML = `水平距离 <b>${distM}m</b> · 起止高差 <b>${dh >= 0 ? '+' : ''}${dh}m</b> · 走向 <b>${sh.shan}方(${sh.deg}°)</b> · 剖面形态：<b>${convex}</b>`;
+      const distM = Math.round(haversineM(p1.lat, p1.lng, p2.lat, p2.lng));
+      const dh = Math.round(hs[hs.length - 1] - hs[0]);
+      const br = geoBearing(p1.lat, p1.lng, p2.lat, p2.lng);
+      const sh = degToShan(br);
+      const ang = (Math.atan2(dh, Math.max(1, distM)) * 180 / Math.PI).toFixed(1);
+      const distStr = distM >= 1000 ? (distM / 1000).toFixed(2) + 'km' : distM + 'm';
+      const anHint = Math.abs(+ang) <= 6 ? '平缓适中（近案合「高不过眉、低不过膝」）' : (+ang > 12 ? '仰角偏高（若太近易逼压）' : '落差明显');
+      if ($('#prof-info')) {
+        $('#prof-info').innerHTML = `距离 <b>${distStr}</b> · 起点 <b>${Math.round(hs[0])}m</b> → 终点 <b>${Math.round(hs[hs.length-1])}m</b>（高差 <b>${dh>=0?'+':''}${dh}m</b>，仰角 ${ang}°）· 朝向 <b>${sh.shan}方</b> · ${anHint}`;
       }
-      profCtx.restore();
+      ctx.restore();
     }
 
-    function roundRect(c, x, y, w, h, r){
-      c.beginPath();
-      c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r);
-      c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r);
-      c.arcTo(x, y, x + w, y, r); c.closePath();
-    }
-
-    // ===== 切换地形 =====
-    function loadTerrain(spec){
-      state.terrain = buildTerrain(spec);
-      state.aofengCache = null;
-      state.eyeMode = false;
-      state.quizStep = 0;
-      state.quizFeedback = null;
-      state.quizClick = null;
-      state.profilePending = null;
-      state.pickRole = '';
-      if (spec.defaultPoint) {
-        state.point = { x: spec.defaultPoint.x, y: spec.defaultPoint.y };
-        state.bearing = spec.defaultPoint.bearing != null ? spec.defaultPoint.bearing : 180;
-      } else if (spec.poi && spec.poi[0]) {
-        state.point = { x: spec.poi[0].x * 2 - 1, y: spec.poi[0].y * 2 - 1 };
-        state.bearing = 180;
-      } else {
-        state.point = { x: 0, y: 0 };
-        state.bearing = 180;
-      }
-      state.profilePts = spec.defaultProfile ? spec.defaultProfile.slice() : [state.point.x, -0.7, state.point.x, 0.7];
-      // 如果无闯关题，退出闯关模式
-      if (state.mode === 'quiz' && !(spec.quiz && spec.quiz.length)) {
-        state.mode = 'browse';
-      }
-      state.liqi = { long: '', lai: [], qu: [], feng: [] };
-      syncUI();
-      render();
-      renderProfile();
-    }
-
-    // ===== 同步所有界面面板 =====
-    function syncUI(){
-      const t = state.terrain;
-      if (!t) return;
-      const spec = t.spec;
-      if ($('#cur-title')) $('#cur-title').textContent = spec.name;
-      if ($('#cur-sub')) $('#cur-sub').textContent = `${spec.sub} · 海拔 ${Math.round(t.minH)}–${Math.round(t.maxH)}m`;
-      if ($('#cur-teach')) $('#cur-teach').textContent = spec.teach || spec.note || '';
-      if ($('#cur-src')) $('#cur-src').textContent = spec.src ? `出处：${spec.src}` : '';
-      const lecBtn = $('#btn-lec');
-      if (lecBtn) {
-        if (spec.lec) { lecBtn.href = `./#lec=${spec.lec}`; lecBtn.style.display = 'inline-block'; }
-        else { lecBtn.style.display = 'none'; }
-      }
-
-      // 模式按钮状态
-      const hasQuiz = !!(spec.quiz && spec.quiz.length);
-      const qBtn = $('#mode-quiz');
-      if (qBtn) {
-        qBtn.disabled = !hasQuiz;
-        qBtn.textContent = hasQuiz ? (saved.cleared[spec.id] ? '点穴闯关 ✓' : '点穴闯关') : '本图无闯关';
-      }
-      document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === state.mode));
-      document.querySelectorAll('[data-layer]').forEach(b => b.classList.toggle('on', !!state.layers[b.dataset.layer]));
-      document.querySelectorAll('[data-pal]').forEach(b => b.classList.toggle('on', b.dataset.pal === state.palette));
-      if ($('#btn-eye')) $('#btn-eye').classList.toggle('on', state.eyeMode);
-
-      // 当前点海拔与坐标读数
-      const ptH = Math.round(t.sampleH(state.point.x, state.point.y));
-      const xiang = degToShan(state.bearing);
-      const zuo = degToShan(state.bearing + 180);
-      if ($('#hud-read')) {
-        $('#hud-read').innerHTML = `立极海拔 <b>${ptH}m</b> · <b>${zuo.shan}山${xiang.shan}向</b> (${xiang.deg}°)` + (xiang.riding ? ` <span class="warn-tag">骑线${xiang.riding}</span>` : '');
-      }
-
-      // 凹风结果提示条
-      const aoBar = $('#aofeng-bar');
-      if (aoBar) {
-        if (state.layers.aofeng) {
-          const scan = state.aofengCache || scanAofeng(t, state.point.x, state.point.y);
-          state.aofengCache = scan;
-          aoBar.classList.add('on');
-          aoBar.innerHTML = scan.gaps.length
-            ? `⚠️ <b>凹风环扫警报</b>：检测到 <b>${scan.gaps.map(g => g.shan + '方').join('、')}</b> 山脊缺口明显，易吹胎漏风（红扇区标出）。`
-            : `✅ <b>凹风环扫</b>：当前立极点四周环抱较匀，未检出明显深陷凹风缺口。`;
-        } else {
-          aoBar.classList.remove('on');
-        }
-      }
-
-      // 闯关条
-      const qBox = $('#quiz-box');
-      if (qBox) {
-        if (state.mode === 'quiz' && hasQuiz) {
-          qBox.classList.add('on');
-          const step = spec.quiz[state.quizStep];
-          if (step) {
-            $('#quiz-prompt').textContent = step.prompt;
-            const fb = $('#quiz-fb');
-            if (state.quizFeedback) {
-              fb.className = 'quiz-fb on ' + (state.quizFeedback.ok ? 'ok' : 'bad');
-              fb.innerHTML = state.quizFeedback.msg;
-            } else {
-              fb.className = 'quiz-fb';
-              fb.textContent = '';
-            }
+    // ===== 360° 真山凹风环扫 =====
+    function runAofengScan(){
+      if (!map || typeof map.queryTerrainElevation !== 'function') return;
+      const c = state.liji || map.getCenter();
+      const h0 = map.queryTerrainElevation(c, { exaggerated: false }) || 0;
+      const results = [];
+      for (let i = 0; i < 24; i++) {
+        const deg = i * 15;
+        let maxAng = -90;
+        for (let r = 150; r <= 2400; r += 150) {
+          const pt = destPoint(c.lat, c.lng, deg, r);
+          const h = map.queryTerrainElevation({ lng: pt.lng, lat: pt.lat }, { exaggerated: false });
+          if (h != null && isFinite(h)) {
+            const ang = Math.atan2(h - h0, r) * 180 / Math.PI;
+            if (ang > maxAng) maxAng = ang;
           }
-        } else {
-          qBox.classList.remove('on');
+        }
+        results.push({ shan: S24[i], deg, elev: maxAng });
+      }
+      const avg = results.reduce((a, b) => a + b.elev, 0) / 24;
+      const gaps = [];
+      const features = [];
+      for (let i = 0; i < 24; i++) {
+        const prev = results[(i + 22) % 24].elev, next = results[(i + 2) % 24].elev, cur = results[i].elev;
+        const dip = (prev + next) * 0.5 - cur;
+        if ((dip >= 2.6 && cur < avg - 1.0) || (cur < -1.5 && avg > 1.5)) {
+          gaps.push(results[i]);
+          const p1 = destPoint(c.lat, c.lng, i * 15 - 7.5, 1600);
+          const p2 = destPoint(c.lat, c.lng, i * 15 + 7.5, 1600);
+          features.push({
+            type: 'Feature',
+            geometry: { type: 'Polygon', coordinates: [[[c.lng, c.lat], [p1.lng, p1.lat], [p2.lng, p2.lat], [c.lng, c.lat]]] }
+          });
         }
       }
-
-      // 剖面面板
-      const pBox = $('#profile-box');
-      if (pBox) pBox.classList.toggle('on', state.mode === 'profile');
-
-      // 罗盘理气面板
-      const lBox = $('#luopan-box');
-      if (lBox) {
-        lBox.classList.toggle('on', state.mode === 'luopan');
-        if (state.mode === 'luopan') renderLiqiPanel();
+      if (map.getSource('overlay-aofeng')) {
+        map.getSource('overlay-aofeng').setData({ type: 'FeatureCollection', features });
       }
-
-      renderList();
+      if ($('#prof-info')) {
+        $('#prof-info').innerHTML = gaps.length
+          ? `⚠️ <b>360° 凹风环扫</b>：检出 <b>${gaps.map(g => g.shan + '方').join('、')}</b> 山脊明显低凹缺口（地图已用半透明红扇区标出）。`
+          : `✅ <b>360° 凹风环扫</b>：当前点四周方圆 2.4km 群山环抱较匀，未检出显著深凹缺口。`;
+      }
+      toast(gaps.length ? `检出 ${gaps.length} 处凹风缺口` : '四周环抱较匀，未见明显凹风');
     }
 
-    function renderLiqiPanel(){
-      const xiang = degToShan(state.bearing);
-      const zuo = degToShan(state.bearing + 180);
-      if ($('#lp-deg')) $('#lp-deg').value = Math.round(state.bearing);
-      if ($('#lp-zx')) {
-        $('#lp-zx').innerHTML = `坐 <b>${zuo.shan}</b> 向 <b>${xiang.shan}</b>（${xiang.deg}°）` + (xiang.riding ? ` · 骑线「${xiang.riding}」` : '');
+    // ===== 理气查表渲染 =====
+    function renderLiqi(){
+      const xiang = degToShan(state.xiangDeg);
+      const zuo = degToShan(state.xiangDeg + 180);
+      const tags = $('#liqi-tags');
+      if (tags) {
+        const arr = [];
+        if (state.liqi.long) arr.push(`<span class="ltag">入首龙：${state.liqi.long} <i data-rm="long">×</i></span>`);
+        state.liqi.lai.forEach((x, i) => arr.push(`<span class="ltag">来水：${x.d} <i data-rm="lai:${i}">×</i></span>`));
+        state.liqi.qu.forEach((x, i) => arr.push(`<span class="ltag">去水：${x.d} <i data-rm="qu:${i}">×</i></span>`));
+        state.liqi.feng.forEach((x, i) => arr.push(`<span class="ltag">砂峰：${x.d} <i data-rm="feng:${i}">×</i></span>`));
+        tags.innerHTML = arr.length ? arr.join('') : '<span style="color:var(--mute);font-size:12px">先点「以当前中心为立极点」，再点下方按钮后在真山上点选入首龙/来水/去水/砂峰。</span>';
       }
-      // 更新采集状态按钮
-      document.querySelectorAll('[data-pick]').forEach(b => b.classList.toggle('on', b.dataset.pick === state.pickRole));
-      const tagsEl = $('#lp-tags');
-      if (tagsEl) {
-        const items = [];
-        if (state.liqi.long) items.push(`<span class="ltag">入首龙：${state.liqi.long} <i data-rm="long">×</i></span>`);
-        state.liqi.lai.forEach((x, i) => items.push(`<span class="ltag">来水：${x.d} <i data-rm="lai:${i}">×</i></span>`));
-        state.liqi.qu.forEach((x, i) => items.push(`<span class="ltag">去水：${x.d} <i data-rm="qu:${i}">×</i></span>`));
-        state.liqi.feng.forEach((x, i) => items.push(`<span class="ltag">砂峰：${x.d} <i data-rm="feng:${i}">×</i></span>`));
-        tagsEl.innerHTML = items.length ? items.join('') : '<span class="mute">点上方「标入首龙 / 来水 / 去水 / 砂峰」后，直接在 3D 山体上点一下即可自动读山并查表。</span>';
+      const res = $('#liqi-res');
+      if (res && typeof kdCheck === 'function') {
+        const hits = kdCheck({ zuo: zuo.shan, long: state.liqi.long, lai: state.liqi.lai, qu: state.liqi.qu, feng: state.liqi.feng });
+        res.innerHTML = hits.length ? hits.map(h => {
+          const cls = h.lv === '凶' ? 'bad' : (h.lv === '吉' ? 'ok' : '');
+          return `<div class="lhit ${cls}"><b>[${h.lv}] ${h.name}</b><p>${h.msg}</p><small>${h.src}</small></div>`;
+        }).join('') : '<div style="color:var(--mute);font-size:12px;margin-top:6px">暂未触发八煞、劫煞、隔壁口、黄泉、归元水、河洛或串珠条目。</div>';
       }
+    }
 
-      const resEl = $('#lp-res');
-      if (resEl && typeof kdCheck === 'function') {
-        const hits = kdCheck({
-          zuo: zuo.shan,
-          long: state.liqi.long,
-          lai: state.liqi.lai,
-          qu: state.liqi.qu,
-          feng: state.liqi.feng
-        });
-        if (!hits.length) {
-          resEl.innerHTML = '<div class="mute">暂未触发八煞、劫煞、隔壁口、黄泉、归元水、河洛或串珠条目（标出龙/水/峰后实时对照教材口诀）。</div>';
-        } else {
-          resEl.innerHTML = hits.map(h => {
-            const cls = h.lv === '凶' ? 'bad' : (h.lv === '吉' ? 'ok' : 'mid');
-            return `<div class="lhit ${cls}"><b>[${h.lv}] ${h.name}</b><p>${h.msg}</p><small>${h.src}</small></div>`;
-          }).join('');
+    function openDrawer(name){
+      document.querySelectorAll('.drawer').forEach(d => d.classList.toggle('on', d.id === 'drawer-' + name));
+      document.querySelectorAll('.dock-btn').forEach(b => b.classList.toggle('on', b.dataset.drawer === name));
+      if (name === 'liqi') renderLiqi();
+    }
+    function closeDrawers(){
+      document.querySelectorAll('.drawer').forEach(d => d.classList.remove('on'));
+      document.querySelectorAll('.dock-btn').forEach(b => b.classList.remove('on'));
+    }
+
+    function flyToPlace(p){
+      if (!map) return;
+      map.flyTo({ center: [p.lng, p.lat], zoom: p.zoom || 13, pitch: state.is3D ? (p.pitch || 60) : 0, bearing: p.bearing || 0, duration: 1400 });
+      state.liji = { lng: p.lng, lat: p.lat };
+      toast(`已飞往：${p.name}`);
+      closeDrawers();
+    }
+
+    function renderPlaces(){
+      const grid = $('#place-grid');
+      if (!grid) return;
+      grid.innerHTML = PLACES.map(p => `<button type="button" class="pcard" data-pid="${p.id}"><b>${p.name}</b><span>${p.sub}</span></button>`).join('');
+    }
+
+    // ===== 初始化 MapLibre 3D 卫星地球 =====
+    function initMap(){
+      if (typeof maplibregl === 'undefined') {
+        toast('3D 地球引擎加载失败，请刷新重试', 5000);
+        return;
+      }
+      const sp = new URLSearchParams(location.search);
+      const qid = sp.get('real') || sp.get('id') || 'sanliao';
+      const start = PLACES.find(p => p.id === qid || ('real_' + p.id) === qid) || PLACES[0];
+      state.liji = { lng: start.lng, lat: start.lat };
+
+      map = new maplibregl.Map({
+        container: 'map',
+        center: [start.lng, start.lat],
+        zoom: start.zoom,
+        pitch: start.pitch,
+        bearing: start.bearing,
+        maxPitch: 82,
+        antialias: true,
+        style: {
+          version: 8,
+          sources: {
+            sat: {
+              type: 'raster',
+              tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+              tileSize: 256, maxzoom: 18, attribution: 'Esri Satellite'
+            },
+            topo: {
+              type: 'raster',
+              tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}'],
+              tileSize: 256, maxzoom: 17, attribution: 'Esri Topo'
+            },
+            labels: {
+              type: 'raster',
+              tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
+              tileSize: 256, maxzoom: 17
+            },
+            dem: {
+              type: 'raster-dem',
+              tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+              encoding: 'terrarium',
+              tileSize: 256,
+              maxzoom: 15
+            },
+            'dem-hill': {
+              type: 'raster-dem',
+              tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+              encoding: 'terrarium',
+              tileSize: 256,
+              maxzoom: 15
+            }
+          },
+          layers: [
+            { id: 'layer-sat', type: 'raster', source: 'sat' },
+            { id: 'layer-topo', type: 'raster', source: 'topo', layout: { visibility: 'none' } },
+            {
+              id: 'layer-hill', type: 'hillshade', source: 'dem-hill',
+              paint: {
+                'hillshade-exaggeration': 0.36,
+                'hillshade-shadow-color': '#091018',
+                'hillshade-highlight-color': '#fff6e0',
+                'hillshade-accent-color': '#2b3a34'
+              }
+            },
+            { id: 'layer-labels', type: 'raster', source: 'labels', paint: { 'raster-opacity': 0.88 } }
+          ],
+          terrain: { source: 'dem', exaggeration: state.exag },
+          sky: {
+            'sky-color': '#1a3048',
+            'sky-horizon-blend': 0.45,
+            'horizon-color': '#8eb2c9',
+            'horizon-fog-blend': 0.55,
+            'fog-color': '#5d7c94',
+            'fog-ground-blend': 0.35
+          }
         }
-      }
-    }
-
-    function renderList(){
-      const box = $('#terrain-list');
-      if (!box) return;
-      document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
-      const catBar = $('#cat-bar');
-      const liveBox = $('#live-box');
-      if (catBar) catBar.style.display = state.tab === 'models' ? 'flex' : 'none';
-      if (liveBox) liveBox.style.display = state.tab === 'real' ? 'block' : 'none';
-
-      const curId = state.terrain ? state.terrain.spec.id : '';
-      if (state.tab === 'models') {
-        document.querySelectorAll('[data-cat]').forEach(b => b.classList.toggle('on', b.dataset.cat === state.cat));
-        const arr = state.cat === '全部' ? models : models.filter(m => m.cat === state.cat);
-        box.innerHTML = arr.map(m => {
-          const hasQ = m.quiz && m.quiz.length;
-          const ok = saved.cleared[m.id];
-          return `<button type="button" class="tcard${m.id === curId ? ' on' : ''}" data-tid="${m.id}">
-            <div class="tcard-top"><span class="tcat">${m.cat}</span><b>${m.name}</b>${hasQ ? `<em class="${ok ? 'ok' : ''}">${ok ? '已通关' : '闯关'}</em>` : ''}</div>
-            <p>${m.sub}</p>
-          </button>`;
-        }).join('');
-      } else {
-        box.innerHTML = reals.map(r => `
-          <button type="button" class="tcard${r.id === curId ? ' on' : ''}" data-rid="${r.id}">
-            <div class="tcard-top"><span class="tcat real">真山</span><b>${r.name}</b><em>${r.min}–${r.max}m</em></div>
-            <p>${r.sub}</p>
-          </button>`).join('');
-      }
-    }
-
-    // ===== 交互事件：单指旋转、双指缩放、点击拾取 =====
-    function bindCanvasEvents(){
-      if (!canvas) return;
-      let dragging = false, moved = false, lastX = 0, lastY = 0;
-      let pinchDist = 0;
-
-      canvas.addEventListener('pointerdown', e => {
-        if (e.pointerType === 'touch' && !e.isPrimary) return;
-        dragging = true; moved = false;
-        lastX = e.clientX; lastY = e.clientY;
-        canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
       });
-      canvas.addEventListener('pointermove', e => {
-        if (!dragging) return;
-        const dx = e.clientX - lastX, dy = e.clientY - lastY;
-        if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
-        lastX = e.clientX; lastY = e.clientY;
-        if (state.eyeMode) {
-          state.bearing = normDeg(state.bearing - dx * 0.35);
-          syncUI();
-          render();
+
+      map.on('load', () => {
+        // 叠加剖面切线与凹风红扇区
+        map.addSource('overlay-line', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+        map.addLayer({
+          id: 'layer-line', type: 'line', source: 'overlay-line',
+          paint: { 'line-color': '#ffd166', 'line-width': 3.5, 'line-dasharray': [2, 1.5] }
+        });
+        map.addSource('overlay-aofeng', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+        map.addLayer({
+          id: 'layer-aofeng', type: 'fill', source: 'overlay-aofeng',
+          paint: { 'fill-color': '#e55946', 'fill-opacity': 0.35 }
+        });
+        updateCenterElev();
+        updateCompassTransform();
+      });
+
+      map.on('move', () => { updateCompassTransform(); });
+      map.on('moveend', () => { updateCenterElev(); });
+      map.on('idle', () => { updateCenterElev(); });
+      map.on('sourcedata', e => { if (e.sourceId === 'dem' && e.isSourceLoaded) updateCenterElev(); });
+
+      map.on('click', e => {
+        const pt = e.lngLat;
+        const elev = typeof map.queryTerrainElevation === 'function' ? map.queryTerrainElevation(pt, { exaggerated: false }) : null;
+        const elevTxt = elev != null && isFinite(elev) ? `${Math.round(elev)}m` : '--';
+        const ref = state.liji || map.getCenter();
+        const distM = Math.round(haversineM(ref.lat, ref.lng, pt.lat, pt.lng));
+        const br = geoBearing(ref.lat, ref.lng, pt.lat, pt.lng);
+        const sh = degToShan(br);
+
+        // 模式1：剖面点选
+        if (state.pickMode === 'prof1') {
+          state.profStart = pt;
+          state.pickMode = 'prof2';
+          toast(`已定起点（海拔 ${elevTxt}），请点终点…`);
           return;
         }
-        state.yaw += dx * 0.009;
-        state.pitch = clamp(state.pitch + dy * 0.007, 0.24, 1.42);
-        render();
-      });
-      canvas.addEventListener('pointerup', e => {
-        if (!dragging) return;
-        dragging = false;
-        if (!moved && !state.eyeMode) {
-          const rect = canvas.getBoundingClientRect();
-          const hit = pickTerrain(e.clientX - rect.left, e.clientY - rect.top);
-          if (hit) handleTerrainTap(hit);
+        if (state.pickMode === 'prof2') {
+          state.pickMode = '';
+          runProfile(state.profStart, pt);
+          openDrawer('profile');
+          return;
+        }
+
+        // 模式2：理气采点
+        if (['long','lai','qu','feng'].includes(state.pickMode)) {
+          const val = sh.riding || sh.shan;
+          if (state.pickMode === 'long') state.liqi.long = val;
+          else state.liqi[state.pickMode].push({ d: val });
+          const nmMap = { long: '入首龙', lai: '来水', qu: '去水', feng: '砂峰' };
+          toast(`已记${nmMap[state.pickMode]}：${val}（${sh.deg}°）`);
+          state.pickMode = '';
+          document.querySelectorAll('[data-pick]').forEach(b => b.classList.remove('on'));
+          renderLiqi();
+          return;
+        }
+
+        // 默认：点选真山任意处，显示海拔、距离与地盘二十四山方位
+        const tapEl = $('#hud-tap');
+        if (tapEl) {
+          const dStr = distM >= 1000 ? (distM / 1000).toFixed(2) + 'km' : distM + 'm';
+          tapEl.style.display = 'block';
+          tapEl.innerHTML = `点选点：海拔 <b>${elevTxt}</b> · 距立极 <b>${dStr}</b> · <b>${sh.shan}方</b> (${sh.deg}°)` + (sh.riding ? ` <span class="bad">骑线${sh.riding}</span>` : '');
         }
       });
-      canvas.addEventListener('wheel', e => {
-        e.preventDefault();
-        state.zoom = clamp(state.zoom * (e.deltaY > 0 ? 0.92 : 1.09), 0.65, 2.2);
-        render();
-      }, { passive: false });
-
-      // 双指缩放
-      canvas.addEventListener('touchstart', e => {
-        if (e.touches.length === 2) {
-          dragging = false;
-          pinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-        }
-      }, { passive: true });
-      canvas.addEventListener('touchmove', e => {
-        if (e.touches.length === 2 && pinchDist > 0) {
-          const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-          state.zoom = clamp(state.zoom * (d / pinchDist), 0.65, 2.2);
-          pinchDist = d;
-          render();
-        }
-      }, { passive: true });
     }
 
-    function handleTerrainTap(hit){
-      const t = state.terrain;
-      // 1. 闯关模式
-      if (state.mode === 'quiz' && t.spec.quiz && t.spec.quiz[state.quizStep]) {
-        const q = t.spec.quiz[state.quizStep];
-        const dist = Math.hypot(hit.x - q.target.x, hit.y - q.target.y);
-        if (dist <= q.target.r) {
-          state.quizClick = { x: hit.x, y: hit.y, ok: true };
-          const hasNext = state.quizStep + 1 < t.spec.quiz.length;
-          if (!hasNext) {
-            saved.cleared[t.spec.id] = 1;
-            saveState();
+    // ===== 事件绑定 =====
+    function bindEvents(){
+      renderPlaces();
+      redrawCompass();
+
+      document.body.addEventListener('click', e => {
+        const b = e.target.closest('button, i[data-rm]');
+        if (!b) return;
+
+        if (b.dataset.drawer) {
+          const cur = $('#drawer-' + b.dataset.drawer);
+          if (cur && cur.classList.contains('on')) closeDrawers();
+          else openDrawer(b.dataset.drawer);
+        } else if (b.hasAttribute('data-close')) {
+          closeDrawers();
+        } else if (b.dataset.pid) {
+          const p = PLACES.find(x => x.id === b.dataset.pid);
+          if (p) flyToPlace(p);
+        } else if (b.id === 'btn-compass') {
+          state.compassOn = !state.compassOn;
+          b.classList.toggle('on', state.compassOn);
+          $('#compass-wrap').classList.toggle('on', state.compassOn);
+        } else if (b.id === 'btn-3d') {
+          state.is3D = !state.is3D;
+          b.classList.toggle('on', state.is3D);
+          if (map) {
+            map.setTerrain(state.is3D ? { source: 'dem', exaggeration: state.exag } : null);
+            map.easeTo({ pitch: state.is3D ? 60 : 0, duration: 600 });
           }
-          state.quizFeedback = {
-            ok: true,
-            msg: `<b>✓ 找对了！</b>${q.okMsg}` + (hasNext ? ` <button type="button" class="qnext" id="btn-qnext">进入下一步 ›</button>` : ' <span class="ok-badge">本局已通关</span>')
-          };
-        } else {
-          state.quizClick = { x: hit.x, y: hit.y, ok: false };
-          let trap = null;
-          if (q.traps) {
-            for (let i = 0; i < q.traps.length; i++) {
-              if (Math.hypot(hit.x - q.traps[i].x, hit.y - q.traps[i].y) <= q.traps[i].r) { trap = q.traps[i]; break; }
-            }
+        } else if (b.id === 'btn-north') {
+          if (map) map.easeTo({ bearing: 0, duration: 500 });
+        } else if (b.id === 'btn-gps') {
+          if (!navigator.geolocation) { toast('当前浏览器不支持定位'); return; }
+          toast('正在获取位置…');
+          navigator.geolocation.getCurrentPosition(pos => {
+            const { latitude, longitude } = pos.coords;
+            state.liji = { lng: longitude, lat: latitude };
+            if (map) map.flyTo({ center: [longitude, latitude], zoom: 14.5, pitch: state.is3D ? 60 : 0, duration: 1200 });
+            toast('已定位到当前位置');
+          }, () => toast('未获取到定位权限，可直接搜索地名'));
+        } else if (b.dataset.base) {
+          state.base = b.dataset.base;
+          document.querySelectorAll('[data-base]').forEach(x => x.classList.toggle('on', x.dataset.base === state.base));
+          if (map) {
+            map.setLayoutProperty('layer-sat', 'visibility', state.base === 'sat' ? 'visible' : 'none');
+            map.setLayoutProperty('layer-topo', 'visibility', state.base === 'topo' ? 'visible' : 'none');
           }
-          state.quizFeedback = {
-            ok: false,
-            msg: trap ? `<b>✗ 踩坑（${trap.name}）：</b>${trap.why}` : `<b>✗ 位置偏差：</b>你点的位置海拔 ${Math.round(hit.h)}m，再转转沙盘细看山脊与水流走向，重新点选。`
-          };
-        }
-        syncUI();
-        render();
-        return;
-      }
-
-      // 2. 剖面模式：点起点→点终点
-      if (state.mode === 'profile') {
-        if (!state.profilePending) {
-          state.profilePending = [hit.x, hit.y];
-          if ($('#profile-info')) $('#profile-info').textContent = '已定起点，请在地形上再点第二个点切出剖面…';
-        } else {
-          state.profilePts = [state.profilePending[0], state.profilePending[1], hit.x, hit.y];
-          state.profilePending = null;
-          renderProfile();
-        }
-        render();
-        return;
-      }
-
-      // 3. 罗盘采点模式（标入首龙/来水/去水/砂峰）
-      if (state.mode === 'luopan' && state.pickRole) {
-        const deg = bearingFromXY(state.point.x, state.point.y, hit.x, hit.y);
-        const info = degToShan(deg);
-        const val = info.riding || info.shan;
-        if (state.pickRole === 'long') state.liqi.long = val;
-        else if (state.pickRole === 'lai') state.liqi.lai.push({ d: val });
-        else if (state.pickRole === 'qu') state.liqi.qu.push({ d: val });
-        else if (state.pickRole === 'feng') state.liqi.feng.push({ d: val });
-        state.pickRole = '';
-        syncUI();
-        render();
-        return;
-      }
-
-      // 4. 默认浏览/罗盘立极：移动立极点
-      state.point = { x: hit.x, y: hit.y };
-      state.aofengCache = null;
-      syncUI();
-      render();
-    }
-
-    // ===== 全局按钮委托 =====
-    function bindControls(){
-      document.body.addEventListener('click', async e => {
-        const t = e.target.closest('button, i[data-rm]');
-        if (!t) return;
-
-        if (t.dataset.tab) {
-          state.tab = t.dataset.tab;
-          renderList();
-        } else if (t.dataset.cat) {
-          state.cat = t.dataset.cat;
-          renderList();
-        } else if (t.dataset.tid) {
-          const m = models.find(x => x.id === t.dataset.tid);
-          if (m) loadTerrain(m);
-        } else if (t.dataset.rid) {
-          const r = reals.find(x => x.id === t.dataset.rid);
-          if (r) loadTerrain(r);
-        } else if (t.dataset.mode) {
-          state.mode = t.dataset.mode;
-          if (state.mode === 'luopan') state.layers.compass = true;
-          if (state.mode === 'quiz') { state.quizStep = 0; state.quizFeedback = null; state.quizClick = null; }
-          syncUI(); render();
-          if (state.mode === 'profile') renderProfile();
-        } else if (t.dataset.layer) {
-          state.layers[t.dataset.layer] = !state.layers[t.dataset.layer];
-          if (t.dataset.layer === 'aofeng') state.aofengCache = null;
-          syncUI(); render();
-        } else if (t.dataset.pal) {
-          state.palette = t.dataset.pal;
-          syncUI(); render();
-        } else if (t.id === 'btn-top') {
-          state.eyeMode = false; state.pitch = 1.38; state.yaw = 0; syncUI(); render();
-        } else if (t.id === 'btn-iso') {
-          state.eyeMode = false; state.pitch = 0.68; state.yaw = -0.52; state.zoom = 1.0; syncUI(); render();
-        } else if (t.id === 'btn-eye') {
-          state.eyeMode = !state.eyeMode; syncUI(); render();
-        } else if (t.id === 'btn-zin') {
-          state.zoom = clamp(state.zoom * 1.18, 0.65, 2.2); render();
-        } else if (t.id === 'btn-zout') {
-          state.zoom = clamp(state.zoom * 0.85, 0.65, 2.2); render();
-        } else if (t.id === 'btn-qnext') {
-          state.quizStep++; state.quizFeedback = null; state.quizClick = null; syncUI(); render();
-        } else if (t.id === 'btn-prof-dir') {
-          const rad = state.bearing * Math.PI / 180;
-          const dx = Math.sin(rad) * 0.65, dy = -Math.cos(rad) * 0.65;
-          state.profilePts = [clamp(state.point.x - dx * 0.5, -0.95, 0.95), clamp(state.point.y - dy * 0.5, -0.95, 0.95), clamp(state.point.x + dx, -0.95, 0.95), clamp(state.point.y + dy, -0.95, 0.95)];
-          render(); renderProfile();
-        } else if (t.id === 'btn-prof-cross') {
-          const rad = (state.bearing + 90) * Math.PI / 180;
-          const dx = Math.sin(rad) * 0.55, dy = -Math.cos(rad) * 0.55;
-          state.profilePts = [clamp(state.point.x - dx, -0.95, 0.95), clamp(state.point.y - dy, -0.95, 0.95), clamp(state.point.x + dx, -0.95, 0.95), clamp(state.point.y + dy, -0.95, 0.95)];
-          render(); renderProfile();
-        } else if (t.dataset.pick) {
-          state.pickRole = (state.pickRole === t.dataset.pick) ? '' : t.dataset.pick;
-          syncUI();
-        } else if (t.dataset.rm) {
-          const [k, idx] = t.dataset.rm.split(':');
+        } else if (b.id === 'tog-hill') {
+          state.hill = !state.hill;
+          b.classList.toggle('on', state.hill);
+          if (map) map.setLayoutProperty('layer-hill', 'visibility', state.hill ? 'visible' : 'none');
+        } else if (b.id === 'tog-labels') {
+          state.labels = !state.labels;
+          b.classList.toggle('on', state.labels);
+          if (map) map.setLayoutProperty('layer-labels', 'visibility', state.labels ? 'visible' : 'none');
+        } else if (b.id === 'tog-rays') {
+          state.rays = !state.rays;
+          b.classList.toggle('on', state.rays);
+          redrawCompass();
+        } else if (b.id === 'btn-prof-pick') {
+          state.pickMode = 'prof1';
+          closeDrawers();
+          toast('请在 3D 卫星山脉上点选【起点】…', 3500);
+        } else if (b.id === 'btn-prof-center') {
+          if (!map) return;
+          const c = map.getCenter();
+          const p2 = destPoint(c.lat, c.lng, state.xiangDeg, 2000);
+          runProfile(c, p2);
+        } else if (b.id === 'btn-aofeng') {
+          runAofengScan();
+        } else if (b.id === 'btn-lock-liji') {
+          if (map) { state.liji = map.getCenter(); toast('已锁定当前中心为立极点'); }
+        } else if (b.id === 'btn-liqi-clear') {
+          state.liqi = { long: '', lai: [], qu: [], feng: [] };
+          renderLiqi();
+        } else if (b.dataset.pick) {
+          state.pickMode = (state.pickMode === b.dataset.pick) ? '' : b.dataset.pick;
+          document.querySelectorAll('[data-pick]').forEach(x => x.classList.toggle('on', x.dataset.pick === state.pickMode));
+          if (state.pickMode) { closeDrawers(); toast('请直接在真山上点选该方位…', 3000); }
+        } else if (b.dataset.rm) {
+          const [k, idx] = b.dataset.rm.split(':');
           if (k === 'long') state.liqi.long = '';
           else if (state.liqi[k]) state.liqi[k].splice(+idx, 1);
-          syncUI();
-        } else if (t.id === 'btn-lp-clear') {
-          state.liqi = { long: '', lai: [], qu: [], feng: [] };
-          syncUI();
-        } else if (t.dataset.preset) {
-          const [lat, lon, span, nm] = t.dataset.preset.split('|');
-          if ($('#live-lat')) $('#live-lat').value = lat;
-          if ($('#live-lon')) $('#live-lon').value = lon;
-          if ($('#live-span')) $('#live-span').value = span;
-          if ($('#live-name')) $('#live-name').value = nm;
-        } else if (t.id === 'btn-live-go') {
-          const lat = parseFloat($('#live-lat').value);
-          const lon = parseFloat($('#live-lon').value);
-          const span = parseFloat($('#live-span').value) || 6;
-          const nm = ($('#live-name').value || '').trim();
-          const st = $('#live-status');
-          if (isNaN(lat) || isNaN(lon) || lat < -60 || lat > 60 || lon < -180 || lon > 180) {
-            if (st) st.textContent = '请输入有效经纬度（如 26.326, 115.545）';
-            return;
-          }
-          if (st) st.textContent = '正在拉取真实卫星高程数据…';
-          try {
-            const spec = await fetchLiveTerrain(lat, lon, span, nm);
-            loadTerrain(spec);
-            if (st) st.textContent = `已加载 ${spec.name}（${Math.round(state.terrain.minH)}–${Math.round(state.terrain.maxH)}m）`;
-          } catch (err) {
-            if (st) st.textContent = err.message || '加载失败，请确认网络畅通';
-          }
+          renderLiqi();
         }
       });
 
-      const exagEl = $('#sl-exag');
-      if (exagEl) exagEl.addEventListener('input', () => { state.exag = parseFloat(exagEl.value); render(); });
-      const lpDeg = $('#lp-deg');
-      if (lpDeg) lpDeg.addEventListener('input', () => { state.bearing = normDeg(parseFloat(lpDeg.value)); syncUI(); render(); });
-      window.addEventListener('resize', () => { render(); if (state.mode === 'profile') renderProfile(); });
+      const slExag = $('#sl-exag');
+      if (slExag) slExag.addEventListener('input', () => {
+        state.exag = parseFloat(slExag.value);
+        if ($('#val-exag')) $('#val-exag').textContent = state.exag.toFixed(1) + '×';
+        if (map && state.is3D) map.setTerrain({ source: 'dem', exaggeration: state.exag });
+      });
+      const slAlpha = $('#sl-alpha');
+      if (slAlpha) slAlpha.addEventListener('input', () => {
+        state.alpha = parseFloat(slAlpha.value);
+        if ($('#val-alpha')) $('#val-alpha').textContent = Math.round(state.alpha * 100) + '%';
+        updateCompassTransform();
+      });
+      const slXiang = $('#sl-xiang');
+      if (slXiang) slXiang.addEventListener('input', () => {
+        state.xiangDeg = normDeg(parseFloat(slXiang.value));
+        redrawCompass();
+        renderLiqi();
+      });
+
+      // 搜索地名或经纬度
+      const form = $('#search-form');
+      if (form) form.addEventListener('submit', async e => {
+        e.preventDefault();
+        const q = ($('#search-q').value || '').trim();
+        if (!q) return;
+        // 1. 匹配本地预设名地
+        const hit = PLACES.find(p => p.name.includes(q) || p.sub.includes(q));
+        if (hit) { flyToPlace(hit); return; }
+        // 2. 匹配经纬度输入（如 26.326, 115.545）
+        const m = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,，\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
+        if (m) {
+          let a = parseFloat(m[1]), b = parseFloat(m[2]);
+          const lat = Math.abs(a) <= 90 ? a : b;
+          const lng = Math.abs(a) <= 90 ? b : a;
+          flyToPlace({ name: `${lat.toFixed(4)}°N, ${lng.toFixed(4)}°E`, lng, lat, zoom: 13.5, pitch: 60, bearing: 0 });
+          return;
+        }
+        // 3. 在线地名搜索（OpenStreetMap Nominatim）
+        toast(`正在搜索「${q}」…`);
+        try {
+          const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=zh-CN&q=${encodeURIComponent(q)}`);
+          const arr = await r.json();
+          if (arr && arr[0]) {
+            flyToPlace({ name: arr[0].display_name.split(',')[0], lng: parseFloat(arr[0].lon), lat: parseFloat(arr[0].lat), zoom: 13.5, pitch: 60, bearing: 0 });
+          } else {
+            toast('没搜到这个地名，可加省市名或输入经纬度');
+          }
+        } catch (err) {
+          toast('搜索服务暂不可用，可直接输入经纬度（如 26.326,115.545）');
+        }
+      });
     }
 
     function init(){
-      bindCanvasEvents();
-      bindControls();
-      // 支持 URL 参数 ?id=m_zonghe 或 ?real=real_sanliao 直达
-      const sp = new URLSearchParams(location.search);
-      const qid = sp.get('id');
-      const qreal = sp.get('real');
-      let start = models[0];
-      if (qreal) {
-        const f = reals.find(r => r.id === qreal);
-        if (f) { state.tab = 'real'; start = f; }
-      } else if (qid) {
-        const f = models.find(m => m.id === qid) || reals.find(r => r.id === qid);
-        if (f) { if (f.b64) state.tab = 'real'; start = f; }
-      }
-      if (start) loadTerrain(start);
+      bindEvents();
+      initMap();
     }
-
-    return { init, state, loadTerrain, render, degToShan, scanAofeng, buildTerrain };
+    return { init, state, PLACES, degToShan, haversineM, geoBearing, destPoint };
   }
 
   if (typeof module !== 'undefined') {
-    module.exports = { degToShan, bearingFromXY, buildTerrain, scanAofeng, PALETTES, createApp };
+    module.exports = { PLACES, degToShan, haversineM, geoBearing, destPoint, createApp };
   } else {
-    global.ShapanApp = createApp();
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => global.ShapanApp.init());
-    else global.ShapanApp.init();
+    global.ShapanEarth = createApp();
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => global.ShapanEarth.init());
+    else global.ShapanEarth.init();
   }
 })(typeof window !== 'undefined' ? window : globalThis);
