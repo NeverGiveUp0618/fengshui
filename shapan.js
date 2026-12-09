@@ -7,6 +7,8 @@
     ['子','癸','丑','艮','寅','甲','卯','乙','辰','巽','巳','丙','午','丁','未','坤','申','庚','酉','辛','戌','乾','亥','壬'];
   const SIZE = 24;
 
+  const RELIEF = 5.4;
+
   function clamp(v, a, b){ return v < a ? a : (v > b ? b : v); }
   function normDeg(d){ return ((d % 360) + 360) % 360; }
   function degToShan(deg){
@@ -129,7 +131,7 @@
       search: '',
       gridN: 256,
       heights: null,
-      exag: 1.05,
+      exag: 1.10,
       sunDeg: 315,
       showLabels: true,
       showLines: true,
@@ -144,14 +146,14 @@
       targetCam: null
     };
 
-    let renderer, scene, camera, sunLight, terrainMesh, overlayGroup, compassMesh, profLine, pinMesh;
+    let renderer, scene, camera, sunLight, terrainMesh, skirtGroup, overlayGroup, compassMesh, profLine, pinMesh;
 
     function normToWorld(nx, ny, hMeters){
       const m = state.cur;
       const wx = nx * (SIZE * 0.5);
       const wz = ny * (SIZE * 0.5);
       const relief = Math.max(1, m.maxH - m.minH);
-      const wy = ((hMeters - m.minH) / relief) * 4.6 * state.exag;
+      const wy = ((hMeters - m.minH) / relief) * RELIEF * state.exag;
       return new THREE.Vector3(wx, wy, wz);
     }
 
@@ -179,27 +181,32 @@
       wrap.appendChild(renderer.domElement);
 
       scene = new THREE.Scene();
-      scene.fog = new THREE.Fog(0xd8e8f2, 58, 165);
-      camera = new THREE.PerspectiveCamera(40, (wrap.clientWidth || 800) / (wrap.clientHeight || 600), 0.2, 260);
+      scene.background = new THREE.Color(0x6d8ea4);
+      scene.fog = new THREE.FogExp2(0x7c9bb0, 0.0115);
+      camera = new THREE.PerspectiveCamera(42, (wrap.clientWidth || 800) / (wrap.clientHeight || 600), 0.2, 220);
 
-      // 晴朗蓝天白云球
-      const skyGeo = new THREE.SphereGeometry(165, 32, 20);
-      const skyMat = new THREE.MeshBasicMaterial({ map: makeSkyTexture(), side: THREE.BackSide, fog: false });
+      // 晨雾青灰山岚天穹（写实山岳氛围）
+      const skyGeo = new THREE.SphereGeometry(120, 24, 16);
+      const pos = skyGeo.attributes.position;
+      const cols = [];
+      const cTop = new THREE.Color(0x284b6e), cMid = new THREE.Color(0x88aac0), cBot = new THREE.Color(0x1b2832);
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i) / 120;
+        const c = y >= 0 ? cMid.clone().lerp(cTop, Math.pow(y, 0.65)) : cMid.clone().lerp(cBot, Math.min(1, -y * 2.5));
+        cols.push(c.r, c.g, c.b);
+      }
+      skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+      const skyMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false });
       scene.add(new THREE.Mesh(skyGeo, skyMat));
 
-      // 无边际暖黄大地（与地形外缘无缝衔接，彻底消除方块割裂感）
-      const groundGeo = new THREE.CircleGeometry(160, 64);
-      groundGeo.rotateX(-Math.PI / 2);
-      const groundMat = new THREE.MeshStandardMaterial({ color: 0xc4b866, roughness: 0.92, metalness: 0.0 });
-      const ground = new THREE.Mesh(groundGeo, groundMat);
-      ground.position.y = -0.025;
-      scene.add(ground);
-
-      // 明亮自然日光（还原电子书晴日通透质感）
-      scene.add(new THREE.HemisphereLight(0xf0f8ff, 0x8f884c, 0.88));
-      sunLight = new THREE.DirectionalLight(0xfff7e2, 1.15);
+      // 天光 + 晨阳主光 + 柔和背光
+      scene.add(new THREE.HemisphereLight(0xdbeeff, 0x3b4a3e, 0.72));
+      sunLight = new THREE.DirectionalLight(0xfff1d6, 1.35);
       updateSunPos();
       scene.add(sunLight);
+      const fill = new THREE.DirectionalLight(0x8ab4d8, 0.32);
+      fill.position.set(16, 10, 18);
+      scene.add(fill);
 
       overlayGroup = new THREE.Group();
       scene.add(overlayGroup);
@@ -361,6 +368,13 @@
       });
     }
 
+    function defaultCamFor(model){
+      const base = (model && model.defaultCam) ? model.defaultCam : { yaw: -0.45, pitch: 0.46, dist: 21.5 };
+      const asp = (camera && camera.aspect) ? camera.aspect : ((window.innerWidth || 1280) / Math.max(1, window.innerHeight || 800));
+      const boost = asp < 0.85 ? clamp(0.88 / Math.max(0.46, asp), 1.0, 1.48) : 1.0;
+      return { yaw: base.yaw, pitch: base.pitch, dist: +(base.dist * boost).toFixed(2), tx: 0, ty: 1.2, tz: 0 };
+    }
+
     function loadModel(model){
       state.cur = model;
       state.point = model.defaultPoint ? model.defaultPoint.slice() : [0, 0];
@@ -369,23 +383,19 @@
       state.liqi = { long: '', lai: [], qu: [], feng: [] };
       state.pickMode = '';
       if (model.defaultCam) {
-        state.cam = { ...model.defaultCam, tx: 0, ty: 1.2, tz: 0 };
+        state.cam = defaultCamFor(model);
         state.targetCam = null;
       }
 
       if ($('#loading')) $('#loading').classList.add('on');
+      const curIdx = list.findIndex(x => x.id === model.id);
       if ($('#cur-name')) $('#cur-name').textContent = model.name;
-      if ($('#cur-cat')) $('#cur-cat').textContent = `${model.book} ${model.page}`;
+      if ($('#cur-cat')) $('#cur-cat').textContent = `${curIdx >= 0 ? (curIdx + 1) + '/' + list.length + ' · ' : ''}${model.page || ''}`;
       if ($('#teach-title')) $('#teach-title').textContent = `${model.name} · ${model.sub}`;
       if ($('#teach-p')) $('#teach-p').textContent = model.teach;
       if ($('#teach-src')) $('#teach-src').textContent = `出处：${model.src}`;
       if ($('#teach-lec')) $('#teach-lec').href = `./#lec=${model.lec}`;
-      document.querySelectorAll('.mtab').forEach(b => b.classList.toggle('on', b.dataset.mid === model.id));
       document.querySelectorAll('.cat-item').forEach(b => b.classList.toggle('on', b.dataset.cid === model.id));
-      const activeMtab = document.querySelector('.mtab.on');
-      if (activeMtab && activeMtab.scrollIntoView) {
-        try { activeMtab.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); } catch(_) {}
-      }
 
       const layer = $('#labels-layer');
       if (layer) {
@@ -434,6 +444,34 @@
       });
     }
 
+    function rebuildSkirt(){
+      if (!scene || !state.heights || !state.cur) return;
+      if (skirtGroup) {
+        skirtGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+        scene.remove(skirtGroup);
+      }
+      const N = state.gridN, H = state.heights;
+      skirtGroup = new THREE.Group();
+      const skirtMat = new THREE.MeshStandardMaterial({ color: 0x1e252a, roughness: 0.9, side: THREE.DoubleSide });
+      const baseY = -1.1;
+      const makeWall = (pts) => {
+        const g = new THREE.BufferGeometry();
+        const verts = [];
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i], b = pts[i + 1];
+          verts.push(a.x, a.y, a.z, b.x, b.y, b.z, a.x, baseY, a.z);
+          verts.push(b.x, b.y, b.z, b.x, baseY, b.z, a.x, baseY, a.z);
+        }
+        g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+        g.computeVertexNormals();
+        skirtGroup.add(new THREE.Mesh(g, skirtMat));
+      };
+      const row = (gy) => Array.from({length: N}, (_, gx) => normToWorld(-1 + 2 * gx / (N - 1), -1 + 2 * gy / (N - 1), H[gy * N + gx]));
+      const col = (gx) => Array.from({length: N}, (_, gy) => normToWorld(-1 + 2 * gx / (N - 1), -1 + 2 * gy / (N - 1), H[gy * N + gx]));
+      makeWall(row(0)); makeWall(row(N - 1)); makeWall(col(0)); makeWall(col(N - 1));
+      scene.add(skirtGroup);
+    }
+
     function buildTerrainMesh(colorTex){
       if (terrainMesh) { scene.remove(terrainMesh); terrainMesh.geometry.dispose(); terrainMesh.material.dispose(); }
       const N = state.gridN;
@@ -442,15 +480,16 @@
       const pos = geo.attributes.position;
       const m = state.cur, relief = Math.max(1, m.maxH - m.minH), H = state.heights;
       for (let i = 0; i < pos.count; i++) {
-        pos.setY(i, ((H[i] - m.minH) / relief) * 4.6 * state.exag);
+        pos.setY(i, ((H[i] - m.minH) / relief) * RELIEF * state.exag);
       }
       geo.computeVertexNormals();
       const mat = new THREE.MeshStandardMaterial({
-        map: colorTex, bumpMap: colorTex, bumpScale: 0.08, roughness: 0.90, metalness: 0.02
+        map: colorTex, bumpMap: colorTex, bumpScale: 0.14, roughness: 0.86, metalness: 0.04
       });
       terrainMesh = new THREE.Mesh(geo, mat);
       scene.add(terrainMesh);
 
+      rebuildSkirt();
       rebuildOverlays();
       updatePinAndCompass();
       updateProfileLine3D();
@@ -460,9 +499,10 @@
       if (!terrainMesh || !state.heights || !state.cur) return;
       const pos = terrainMesh.geometry.attributes.position;
       const m = state.cur, relief = Math.max(1, m.maxH - m.minH), H = state.heights;
-      for (let i = 0; i < pos.count; i++) pos.setY(i, ((H[i] - m.minH) / relief) * 4.6 * state.exag);
+      for (let i = 0; i < pos.count; i++) pos.setY(i, ((H[i] - m.minH) / relief) * RELIEF * state.exag);
       pos.needsUpdate = true;
       terrainMesh.geometry.computeVertexNormals();
+      rebuildSkirt();
       rebuildOverlays();
       updatePinAndCompass();
       updateProfileLine3D();
@@ -687,51 +727,34 @@
       });
     }
 
-    function renderTabs(){
-      if ($('#btn-catalog')) $('#btn-catalog').textContent = `目录 (${list.length})`;
-      const vols = getVols();
-      const groups = getGroupsForVol(state.vol);
-      if (state.group !== '全部' && !groups.includes(state.group)) state.group = '全部';
-      const ct = $('#cat-tabs');
-      if (ct) {
-        const volHtml = vols.length ? (
-          [`<button type="button" class="ctab vtab${state.vol === '全部' && state.group === '全部' ? ' on' : ''}" data-vol="全部">全套 (${list.length})</button>`]
-          .concat(vols.map(v => {
-            const n = list.filter(x => x.vol === v).length;
-            const short = v.replace(/^书一·/, '书一·').replace(/^书二·/, '书二·');
-            return `<button type="button" class="ctab vtab${state.vol === v ? ' on' : ''}" data-vol="${v}">${short} (${n})</button>`;
-          })).join('') + '<span class="cat-sep"></span>'
-        ) : '';
-        const grpHtml = groups.map(g => {
-          const n = list.filter(x => (state.vol === '全部' || x.vol === state.vol) && (x.group || x.cat) === g).length;
-          return `<button type="button" class="ctab${state.group === g ? ' on' : ''}" data-grp="${g}">${g} (${n})</button>`;
-        }).join('');
-        ct.innerHTML = volHtml + grpHtml;
-      }
-      const mt = $('#model-tabs');
-      if (mt) {
-        const sub = filteredList();
-        const curId = state.cur ? state.cur.id : '';
-        mt.innerHTML = sub.map(m => `<button type="button" class="mtab${m.id === curId ? ' on' : ''}" data-mid="${m.id}">${m.name}</button>`).join('');
-      }
-    }
-
     function renderCatalog(){
       const title = $('#cat-drawer-title');
-      if (title) title.textContent = `东灵两卷 3D 地形全目录（共 ${list.length} 局）`;
+      if (title) title.textContent = `东灵两卷 3D 地形目录（共 ${list.length} 局）`;
       const chips = $('#cat-vol-chips');
       const vols = getVols();
       if (chips) {
         chips.innerHTML = ['全部'].concat(vols).map(v => {
           const n = v === '全部' ? list.length : list.filter(x => x.vol === v).length;
-          return `<button type="button" class="chip${state.vol === v ? ' on' : ''}" data-cvol="${v}">${v} (${n})</button>`;
+          const label = v === '全部' ? `全套 ${n}` : (v.includes('书一') ? `书一·流星 ${n}` : `书二·阴阳 ${n}`);
+          return `<button type="button" class="vbtn${state.vol === v ? ' on' : ''}" data-cvol="${v}">${label}</button>`;
         }).join('');
+      }
+      const groups = getGroupsForVol(state.vol);
+      if (state.group !== '全部' && !groups.includes(state.group)) state.group = '全部';
+      const ct = $('#cat-tabs');
+      if (ct) {
+        ct.innerHTML = `<button type="button" class="ctab${state.group === '全部' ? ' on' : ''}" data-grp="全部">全部章节</button>` +
+          groups.map(g => {
+            const n = list.filter(x => (state.vol === '全部' || x.vol === state.vol) && (x.group || x.cat) === g).length;
+            return `<button type="button" class="ctab${state.group === g ? ' on' : ''}" data-grp="${g}">${g} (${n})</button>`;
+          }).join('');
       }
       const box = $('#cat-list');
       if (!box) return;
       const q = (state.search || '').trim().toLowerCase();
       const matched = list.filter(m => {
         if (state.vol !== '全部' && (m.vol || '') !== state.vol) return false;
+        if (state.group !== '全部' && (m.group || m.cat || '') !== state.group) return false;
         if (!q) return true;
         const hay = `${m.name} ${m.sub || ''} ${m.group || ''} ${m.vol || ''} ${m.book || ''} ${m.page || ''} ${m.teach || ''}`.toLowerCase();
         return hay.includes(q);
@@ -756,6 +779,8 @@
       box.innerHTML = html;
     }
 
+    function renderTabs(){ renderCatalog(); }
+
     function stepModel(delta){
       const sub = filteredList();
       if (!sub.length) return;
@@ -765,39 +790,26 @@
     }
 
     function bindEvents(){
-      renderTabs();
+      renderCatalog();
       const searchEl = $('#cat-search');
       if (searchEl) searchEl.addEventListener('input', () => { state.search = searchEl.value; renderCatalog(); });
 
       document.body.addEventListener('click', e => {
         const b = e.target.closest('button, i[data-rm]');
         if (!b) return;
-        if (b.dataset.vol) {
-          state.vol = b.dataset.vol;
-          state.group = '全部';
-          renderTabs();
-          const sub = filteredList();
-          if (sub.length && (!state.cur || !sub.some(x => x.id === state.cur.id))) loadModel(sub[0]);
-        } else if (b.dataset.cvol) {
+        if (b.dataset.cvol) {
           state.vol = b.dataset.cvol;
           state.group = '全部';
-          renderTabs();
           renderCatalog();
         } else if (b.dataset.grp) {
-          state.group = (state.group === b.dataset.grp) ? '全部' : b.dataset.grp;
-          renderTabs();
-          const sub = filteredList();
-          if (sub.length && (!state.cur || !sub.some(x => x.id === state.cur.id))) loadModel(sub[0]);
-        } else if (b.dataset.mid) {
-          const m = list.find(x => x.id === b.dataset.mid); if (m) loadModel(m);
+          state.group = b.dataset.grp;
+          renderCatalog();
         } else if (b.dataset.cid) {
           const m = list.find(x => x.id === b.dataset.cid);
           if (m) {
-            state.vol = m.vol || '全部';
-            state.group = m.group || m.cat || '全部';
-            renderTabs();
             loadModel(m);
-            openDrawer('teach');
+            if (window.innerWidth >= 900) openDrawer('teach');
+            else closeDrawers();
           }
         } else if (b.id === 'btn-prev') {
           stepModel(-1);
@@ -817,8 +829,7 @@
         } else if (b.id === 'btn-top') {
           state.targetCam = { yaw: 0, pitch: 1.44, dist: 24, tx: 0, ty: 0.8, tz: 0 };
         } else if (b.id === 'btn-iso') {
-          const dc = (state.cur && state.cur.defaultCam) || { yaw: -0.45, pitch: 0.46, dist: 21.5 };
-          state.targetCam = { ...dc, tx: 0, ty: 1.2, tz: 0 };
+          state.targetCam = defaultCamFor(state.cur);
         } else if (b.id === 'btn-eye') {
           const p = normToWorld(state.point[0], state.point[1], sampleH(state.point[0], state.point[1]));
           const br = state.bearing * Math.PI / 180;
@@ -869,6 +880,7 @@
       const qid = sp.get('id');
       const start = list.find(x => x.id === qid) || list[0];
       if (start) loadModel(start);
+      if (window.innerWidth >= 900) openDrawer('teach');
     }
 
     return { init, state, degToShan, bearingFromXY };

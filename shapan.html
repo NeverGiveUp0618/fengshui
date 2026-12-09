@@ -8,14 +8,14 @@
 <title>观山 · 东灵峦头 3D 地形馆（全套90局）</title>
 <style>
 :root{
-  --bg:rgba(13,18,24,.84); --card:rgba(17,23,30,.92); --ink:#f3efe6; --ink2:#cbc6bb; --mute:#8e99a4;
+  --bg:rgba(16,22,28,.78); --card:rgba(15,21,28,.92); --ink:#f3efe6; --ink2:#d2cdc2; --mute:#929ea8;
   --line:rgba(216,184,119,.28); --gold:#d4b16a; --gold-hi:#f4dfad; --gold-soft:rgba(212,177,106,.18);
   --ok:#6ec492; --bad:#e56d5c; --cyan:#75c8e2;
   --serif:"Songti SC","STSong","Source Han Serif SC","Noto Serif SC",serif;
   --sans:"PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#0e161d;color:var(--ink);font:13.5px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#5e7485;color:var(--ink);font:13.5px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
 #gl-wrap{position:fixed;inset:0;width:100vw;height:100vh;touch-action:none;cursor:grab}
 #gl-wrap:active{cursor:grabbing}
 #gl-wrap canvas{display:block;width:100%;height:100%}
@@ -23,73 +23,71 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 /* 3D 投影地标层 */
 #labels-layer{position:fixed;inset:0;pointer-events:none;z-index:8;overflow:hidden}
 .m-pin{position:absolute;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;transition:opacity .15s}
-.m-tag{padding:2px 9px;border-radius:12px;font:600 11.5px/1.35 var(--sans);color:#fff;background:rgba(12,17,22,.82);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid var(--gold);white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,.5)}
-.m-pin.xue .m-tag{border-color:var(--ok);background:rgba(16,44,30,.86)}
-.m-pin.xiong .m-tag{border-color:var(--bad);background:rgba(58,20,18,.88)}
-.m-pin.guoxia .m-tag{border-color:#f4c95d;background:rgba(54,40,12,.88)}
-.m-pin.shui .m-tag{border-color:var(--cyan);background:rgba(14,42,56,.86)}
+.m-tag{padding:2px 9px;border-radius:12px;font:600 11.5px/1.35 var(--sans);color:#fff;background:rgba(14,20,26,.84);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid var(--gold);white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,.42)}
+.m-pin.xue .m-tag{border-color:var(--ok);background:rgba(16,44,30,.88)}
+.m-pin.xiong .m-tag{border-color:var(--bad);background:rgba(58,20,18,.90)}
+.m-pin.guoxia .m-tag{border-color:#f4c95d;background:rgba(54,40,12,.90)}
+.m-pin.shui .m-tag{border-color:var(--cyan);background:rgba(14,42,56,.88)}
 .m-stem{width:1.5px;height:18px;background:linear-gradient(to bottom, var(--gold-hi), rgba(255,255,255,.2))}
 .m-dot{width:6px;height:6px;border-radius:50%;background:var(--gold-hi);box-shadow:0 0 6px rgba(0,0,0,.8)}
 
-/* 顶部栏 */
-.topbar{position:fixed;top:calc(10px + env(safe-area-inset-top));left:10px;right:10px;z-index:20;display:flex;align-items:center;gap:8px;pointer-events:none}
+/* 顶部单行极简栏（把屏幕留给 3D 山体） */
+.topbar{position:fixed;top:calc(10px + env(safe-area-inset-top));left:10px;right:10px;z-index:20;display:flex;align-items:center;gap:6px;pointer-events:none}
 .topbar>*{pointer-events:auto}
-.brand{display:flex;align-items:center;gap:8px;background:var(--bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:20px;padding:5px 12px 5px 7px;box-shadow:0 4px 18px rgba(0,0,0,.4)}
-.seal{width:26px;height:26px;border-radius:50%;background:#963c2e;color:#fff;display:grid;place-items:center;font:700 13.5px var(--serif)}
-.brand b{font:600 14.5px var(--serif);letter-spacing:.06em;color:var(--gold-hi)}
-.brand span{font-size:11.5px;color:var(--mute);margin-left:4px}
-.top-acts{margin-left:auto;display:flex;gap:6px}
-.pill{border:1px solid var(--line);background:var(--bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:var(--gold-hi);border-radius:18px;padding:6px 12px;font:600 12.5px inherit;text-decoration:none;cursor:pointer;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.35)}
+.brand-btn{display:flex;align-items:center;gap:7px;min-width:0;max-width:calc(100vw - 142px);background:var(--bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:20px;padding:5px 11px 5px 6px;color:var(--ink);cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.32);text-align:left}
+.brand-btn:active{transform:scale(.98)}
+.seal{flex:none;width:25px;height:25px;border-radius:50%;background:#963c2e;color:#fff;display:grid;place-items:center;font:700 13px var(--serif)}
+.brand-txt{min-width:0;display:flex;align-items:baseline;gap:6px;overflow:hidden}
+.brand-txt b{font:600 14px var(--serif);letter-spacing:.03em;color:var(--gold-hi);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brand-txt span{flex:none;font-size:11px;color:var(--mute);white-space:nowrap}
+.brand-arr{flex:none;font-size:11px;color:var(--gold);margin-left:1px}
+.top-acts{margin-left:auto;display:flex;align-items:center;gap:5px;flex:none}
+.pill{border:1px solid var(--line);background:var(--bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:var(--gold-hi);border-radius:18px;padding:6px 11px;font:600 12px inherit;text-decoration:none;cursor:pointer;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+.nav-step{width:30px;height:30px;padding:0;display:grid;place-items:center;font-size:15px;line-height:1}
 
-/* 顶部模型切换胶囊（当前分类下的模型） */
-.cat-tabs{position:fixed;top:calc(52px + env(safe-area-inset-top));left:10px;right:10px;z-index:19;display:flex;gap:5px;overflow-x:auto;scrollbar-width:none}
-.cat-tabs::-webkit-scrollbar{display:none}
-.ctab{flex:none;border:1px solid rgba(216,184,119,.26);background:rgba(12,17,22,.82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:var(--gold-hi);border-radius:14px;padding:4px 11px;font:600 12px var(--serif);cursor:pointer}
-.ctab.vtab{border-color:rgba(117,200,226,.45);color:#bfe9f7}
-.ctab.vtab.on{background:#3c9ec4;color:#08131a;border-color:#5cc0e6}
-.ctab.on{background:var(--gold);color:#14171a;border-color:var(--gold)}
-.cat-sep{flex:none;width:1px;height:18px;align-self:center;background:rgba(255,255,255,.2);margin:0 2px}
-.nav-step{padding:5px 9px;font-size:14px;line-height:1}
-.search-box{width:100%;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:rgba(8,12,16,.75);color:var(--ink);font:13px var(--sans);outline:none;margin-bottom:8px}
-.search-box:focus{border-color:var(--gold)}
-.cat-sec-h{font:600 12px var(--serif);color:var(--gold);margin:10px 0 5px;padding-bottom:3px;border-bottom:1px solid rgba(216,184,119,.2)}
-.cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:6px}
-.cat-item{text-align:left;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:var(--ink);border-radius:10px;padding:6px 8px;cursor:pointer;display:flex;flex-direction:column;gap:2px}
-.cat-item:hover{border-color:var(--gold)}
-.cat-item.on{border-color:var(--gold);background:var(--gold-soft)}
-.cat-item b{font:600 12.5px var(--serif);color:var(--gold-hi)}
-.cat-item small{font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.model-tabs{position:fixed;top:calc(84px + env(safe-area-inset-top));left:10px;right:10px;z-index:19;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
-.model-tabs::-webkit-scrollbar{display:none}
-.mtab{flex:none;border:1px solid rgba(255,255,255,.16);background:rgba(12,17,22,.78);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:var(--ink2);border-radius:16px;padding:5px 12px;font:600 12px var(--serif);cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.35)}
-.mtab.on{border-color:var(--gold);background:var(--gold);color:#14171a}
-
-/* 右侧竖排快捷控制 */
-.side-tools{position:fixed;right:10px;top:calc(124px + env(safe-area-inset-top));z-index:18;display:flex;flex-direction:column;gap:6px}
-.stool{width:42px;height:40px;border-radius:12px;border:1px solid var(--line);background:var(--bg);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:var(--ink);font:600 11.5px/1.1 var(--sans);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;box-shadow:0 4px 14px rgba(0,0,0,.4)}
-.stool.on{background:var(--gold);color:#14171a;border-color:var(--gold)}
-.stool span{font-size:9px;opacity:.88}
-
-/* 左上角实时海拔/坐向条 */
-.hud-read{position:fixed;left:10px;top:calc(122px + env(safe-area-inset-top));z-index:16;background:rgba(12,17,22,.74);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:4px 10px;font-size:12px;color:var(--ink2);pointer-events:none;max-width:calc(100vw - 74px)}
+/* 左上角极简海拔/坐向条 */
+.hud-read{position:fixed;left:10px;top:calc(52px + env(safe-area-inset-top));z-index:16;background:rgba(16,22,28,.68);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:3px 10px;font-size:11.5px;color:var(--ink2);pointer-events:none}
 .hud-read b{color:var(--gold-hi)}
 
-/* 底部常驻控制坞 */
-.dock{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:20;display:flex;justify-content:center;pointer-events:none}
-.dock-in{pointer-events:auto;display:flex;gap:6px;background:var(--bg);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:22px;padding:6px 8px;box-shadow:0 8px 28px rgba(0,0,0,.55);max-width:100%;overflow-x:auto;scrollbar-width:none}
-.dock-in::-webkit-scrollbar{display:none}
-.dbtn{border:1px solid transparent;background:transparent;color:var(--ink2);border-radius:16px;padding:6px 12px;font:600 12.5px var(--serif);cursor:pointer;white-space:nowrap}
+/* 右侧竖排快捷控制 */
+.side-tools{position:fixed;right:10px;top:calc(52px + env(safe-area-inset-top));z-index:18;display:flex;flex-direction:column;gap:6px}
+.stool{width:40px;height:38px;border-radius:11px;border:1px solid var(--line);background:var(--bg);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:var(--ink);font:600 11px/1.1 var(--sans);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.stool.on{background:var(--gold);color:#14171a;border-color:var(--gold)}
+.stool span{font-size:8.5px;opacity:.88}
+
+/* 底部常驻极简坞（5个双字按钮，窄屏绝不溢出） */
+.dock{position:fixed;left:10px;right:10px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:20;display:flex;justify-content:center;pointer-events:none}
+.dock-in{pointer-events:auto;display:grid;grid-template-columns:repeat(5,1fr);gap:2px;width:min(360px,100%);background:var(--bg);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:22px;padding:4px 5px;box-shadow:0 8px 28px rgba(0,0,0,.48)}
+.dbtn{border:1px solid transparent;background:transparent;color:var(--ink2);border-radius:17px;padding:6px 4px;font:600 12.5px var(--serif);cursor:pointer;white-space:nowrap;text-align:center}
 .dbtn.on{background:var(--gold-soft);border-color:var(--gold);color:var(--gold-hi)}
 
 /* 底部抽屉 */
-.drawer{position:fixed;left:10px;right:10px;bottom:calc(62px + env(safe-area-inset-bottom));z-index:22;max-width:560px;margin:0 auto;background:var(--card);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:16px;padding:12px 14px;box-shadow:0 12px 36px rgba(0,0,0,.65);display:none;max-height:46vh;overflow-y:auto}
+.drawer{position:fixed;left:10px;right:10px;bottom:calc(62px + env(safe-area-inset-bottom));z-index:22;max-width:520px;margin:0 auto;background:var(--card);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:16px;padding:12px 14px;box-shadow:0 12px 36px rgba(0,0,0,.62);display:none;max-height:58vh;overflow-y:auto}
 .drawer.on{display:block}
-.dh{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
-.dh h3{margin:0;font:600 15px var(--serif);color:var(--gold-hi)}
-.dx{border:0;background:rgba(255,255,255,.08);color:var(--ink);width:26px;height:26px;border-radius:50%;font-size:16px;cursor:pointer}
+.dh{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px}
+.dh h3{margin:0;font:600 14.5px var(--serif);color:var(--gold-hi)}
+.dx{flex:none;border:0;background:rgba(255,255,255,.08);color:var(--ink);width:26px;height:26px;border-radius:50%;font-size:16px;cursor:pointer}
 .teach-p{margin:0;font-size:13.5px;color:var(--ink2);line-height:1.68}
 .teach-ft{display:flex;align-items:center;justify-content:space-between;margin-top:9px;font-size:12px;color:var(--mute);gap:8px}
 .teach-ft a{color:var(--gold-hi);text-decoration:none;border:1px solid var(--line);border-radius:14px;padding:3px 10px;white-space:nowrap}
+
+/* 选局目录抽屉 */
+.search-box{width:100%;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:rgba(8,12,16,.72);color:var(--ink);font:13px var(--sans);outline:none;margin-bottom:8px}
+.search-box:focus{border-color:var(--gold)}
+.vol-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-bottom:8px}
+.vbtn{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:var(--ink2);border-radius:10px;padding:6px 4px;font:600 12px var(--serif);cursor:pointer;text-align:center}
+.vbtn.on{border-color:var(--gold);background:var(--gold);color:#14171a}
+.grp-strip{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;padding-bottom:6px;margin-bottom:4px}
+.grp-strip::-webkit-scrollbar{display:none}
+.ctab{flex:none;border:1px solid rgba(216,184,119,.24);background:rgba(255,255,255,.05);color:var(--ink2);border-radius:12px;padding:3px 10px;font:600 11.5px var(--serif);cursor:pointer}
+.ctab.on{background:var(--gold-soft);color:var(--gold-hi);border-color:var(--gold)}
+.cat-sec-h{font:600 12px var(--serif);color:var(--gold);margin:10px 0 5px;padding-bottom:3px;border-bottom:1px solid rgba(216,184,119,.18)}
+.cat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.cat-item{text-align:left;border:1px solid rgba(255,255,255,.11);background:rgba(255,255,255,.04);color:var(--ink);border-radius:10px;padding:7px 9px;cursor:pointer;display:flex;flex-direction:column;gap:2px}
+.cat-item:hover{border-color:var(--gold)}
+.cat-item.on{border-color:var(--gold);background:var(--gold-soft)}
+.cat-item b{font:600 12.5px var(--serif);color:var(--gold-hi);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cat-item small{font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
 .chip{border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:var(--ink2);border-radius:14px;padding:4px 11px;font:12px inherit;cursor:pointer}
@@ -109,10 +107,11 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 .lhit p{margin:2px 0;color:var(--ink2)}
 .lhit small{color:var(--mute);font-size:11px}
 
-.loading{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:rgba(12,18,24,.72);color:var(--gold-hi);font:600 15px var(--serif);letter-spacing:.1em;pointer-events:none;opacity:0;transition:opacity .25s}
+.loading{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:rgba(18,26,34,.72);color:var(--gold-hi);font:600 15px var(--serif);letter-spacing:.1em;pointer-events:none;opacity:0;transition:opacity .25s}
 .loading.on{opacity:1}
 @media (min-width:900px){
-  .drawer{left:14px;right:auto;width:440px}
+  .drawer{left:14px;right:auto;width:420px;max-height:66vh}
+  .brand-btn{max-width:520px}
 }
 </style>
 </head>
@@ -122,21 +121,17 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 <div class="loading on" id="loading">正在加载写实 3D 山体…</div>
 
 <div class="topbar">
-  <div class="brand">
+  <button type="button" class="brand-btn" data-drawer="catalog" id="btn-catalog" title="切换地形（共90局）">
     <span class="seal">山</span>
-    <b id="cur-name">观山 3D</b>
-    <span id="cur-cat"></span>
-  </div>
+    <span class="brand-txt"><b id="cur-name">观山 3D</b><span id="cur-cat"></span></span>
+    <span class="brand-arr">▾</span>
+  </button>
   <div class="top-acts">
     <button type="button" class="pill nav-step" id="btn-prev" title="上一局">‹</button>
     <button type="button" class="pill nav-step" id="btn-next" title="下一局">›</button>
-    <button type="button" class="pill" data-drawer="catalog" id="btn-catalog">目录</button>
-    <a class="pill" href="./">返回观山</a>
+    <a class="pill" href="./">返回</a>
   </div>
 </div>
-
-<div class="cat-tabs" id="cat-tabs"></div>
-<div class="model-tabs" id="model-tabs"></div>
 
 <div class="hud-read" id="hud-read">单指旋转 · 双指缩放 · 点山体测海拔</div>
 
@@ -149,16 +144,17 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
   <button type="button" class="stool" id="btn-eye">平<span>平视</span></button>
 </div>
 
-<!-- 抽屉：全书目录与检索 -->
+<!-- 抽屉：选局目录与检索 -->
 <section class="drawer" id="drawer-catalog">
-  <div class="dh"><h3 id="cat-drawer-title">东灵两卷 3D 地形全目录</h3><button type="button" class="dx" data-close>×</button></div>
-  <input type="search" class="search-box" id="cat-search" placeholder="搜地形名、章节或页码（如：十六葬、过峡、九变、p45…）">
-  <div class="row" id="cat-vol-chips"></div>
+  <div class="dh"><h3 id="cat-drawer-title">东灵两卷 3D 地形目录（90局）</h3><button type="button" class="dx" data-close>×</button></div>
+  <input type="search" class="search-box" id="cat-search" placeholder="搜局名、章节或页码（如：十六葬、过峡、九变、p45…）">
+  <div class="vol-seg" id="cat-vol-chips"></div>
+  <div class="grp-strip" id="cat-tabs"></div>
   <div id="cat-list"></div>
 </section>
 
 <!-- 抽屉：教材讲解 -->
-<section class="drawer on" id="drawer-teach">
+<section class="drawer" id="drawer-teach">
   <div class="dh"><h3 id="teach-title">知识点解析</h3><button type="button" class="dx" data-close>×</button></div>
   <p class="teach-p" id="teach-p"></p>
   <div class="teach-ft"><span id="teach-src"></span><a href="./" id="teach-lec">回看体系精讲原文 ›</a></div>
@@ -200,8 +196,8 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
   <div class="dh"><h3>山体起伏与光影</h3><button type="button" class="dx" data-close>×</button></div>
   <div class="sl">
     <span>地形起伏倍率</span>
-    <input id="sl-exag" type="range" min="0.7" max="2.0" step="0.05" value="1.15">
-    <b id="val-exag">1.15×</b>
+    <input id="sl-exag" type="range" min="0.7" max="2.0" step="0.05" value="1.10">
+    <b id="val-exag">1.10×</b>
   </div>
   <div class="sl">
     <span>太阳光照方位</span>
@@ -212,11 +208,11 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 
 <nav class="dock">
   <div class="dock-in">
-    <button type="button" class="dbtn" data-drawer="catalog">全书目录</button>
-    <button type="button" class="dbtn on" data-drawer="teach">教材讲解</button>
-    <button type="button" class="dbtn" data-drawer="profile">高低切面</button>
-    <button type="button" class="dbtn" data-drawer="liqi">地盘理气</button>
-    <button type="button" class="dbtn" data-drawer="opt">光影起伏</button>
+    <button type="button" class="dbtn" data-drawer="catalog">选局</button>
+    <button type="button" class="dbtn" data-drawer="teach">讲解</button>
+    <button type="button" class="dbtn" data-drawer="profile">切面</button>
+    <button type="button" class="dbtn" data-drawer="liqi">理气</button>
+    <button type="button" class="dbtn" data-drawer="opt">光影</button>
   </div>
 </nav>
 
