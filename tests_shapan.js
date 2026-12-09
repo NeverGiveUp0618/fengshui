@@ -1,5 +1,6 @@
-// 观山地球 · 3D 卫星地形与罗盘堪舆自动化测试
+// 观山 · 写实 3D 地形（A100 FLUX + 水力侵蚀高程 + Three.js）自动化测试
 const fs = require('fs');
+const vm = require('vm');
 const { JSDOM } = require('jsdom');
 const D = '/Users/xiaojin/Documents/文稿同步文件夹/03_学习 (Learning)/Seafile/学习资料/自创项目/fengshui/';
 
@@ -16,47 +17,47 @@ const t = (name, fn) => {
   }
 };
 
+const { TERRAIN3D } = require(D + 'data/terrain3d.js');
 const kandi = require(D + 'data/kandi.js');
 global.KD_S24 = kandi.KD_S24;
 global.kdCheck = kandi.kdCheck;
-const earth = require(D + 'shapan.js');
+const app = require(D + 'shapan.js');
 
-console.log('— 名山案例与地理/罗盘算法 —');
-t('内置 10 处真实名山与教材案例地', () => earth.PLACES.length === 10 ? true : '实为 ' + earth.PLACES.length);
-t('三僚村与明十三陵坐标合法', () => {
-  const sl = earth.PLACES.find(p => p.id === 'sanliao');
-  const m13 = earth.PLACES.find(p => p.id === 'shisanling');
-  return sl && m13 && sl.lat > 25 && sl.lng > 114 && m13.lat > 39 ? true : '坐标缺失';
-});
-t('方位角转地盘二十四山精准（子0° 卯90° 午180° 酉270°）', () => {
-  const cases = [[0,'子'],[355,'子'],[15,'癸'],[90,'卯'],[180,'午'],[270,'酉'],[315,'乾']];
-  for (const [deg, exp] of cases) {
-    const got = earth.degToShan(deg).shan;
-    if (got !== exp) return `${deg}° 期望 ${exp} 实得 ${got}`;
+// 核对精讲节号真实存在
+const lecCtx = {};
+vm.runInNewContext(fs.readFileSync(D + 'data/lectures.js', 'utf8') + '\nthis._L = LECTURES;', lecCtx);
+const lecIds = new Set();
+lecCtx._L.forEach(c => c.items.forEach(it => lecIds.add(it.n)));
+
+console.log('— A100 FLUX 写实 3D 样板资产检查 —');
+t('3 个核心知识点 3D 样板齐全', () => TERRAIN3D.length === 3 ? true : '实为 ' + TERRAIN3D.length);
+t('所有样板的 16-bit 高程图与 FLUX WebP 航拍贴图真实存在且非空', () => {
+  for (const m of TERRAIN3D) {
+    const hp = D + m.heightImg, tp = D + m.texImg;
+    if (!fs.existsSync(hp) || fs.statSync(hp).size < 5000) return '高程图缺失或过小: ' + m.heightImg;
+    if (!fs.existsSync(tp) || fs.statSync(tp).size < 20000) return '贴图缺失或过小: ' + m.texImg;
   }
   return true;
 });
-t('山界附近能自动识别骑线（7.4° → 子癸）', () => earth.degToShan(7.4).riding === '子癸' ? true : '未识别');
-t('测距与方位角函数精准（正北 1° 约 111km）', () => {
-  const d = earth.haversineM(26, 115, 27, 115);
-  const br = earth.geoBearing(26, 115, 27, 115);
-  return Math.abs(d - 111195) < 500 && Math.abs(br) < 0.2 ? true : `d=${d}, br=${br}`;
+t('所有样板关联的体系精讲节号(lec)真实存在', () => {
+  const bad = TERRAIN3D.filter(m => !lecIds.has(m.lec)).map(m => m.id + ':' + m.lec);
+  return bad.length === 0 ? true : bad.join(',');
 });
-t('按方位与距离推算目标点可逆', () => {
-  const pt = earth.destPoint(26.326, 115.545, 90, 2000);
-  const d = earth.haversineM(26.326, 115.545, pt.lat, pt.lng);
-  return Math.abs(d - 2000) < 10 ? true : '误差过大 ' + d;
+t('本地 Three.js 引擎文件存在', () => fs.existsSync(D + 'lib/three.min.js') && fs.statSync(D + 'lib/three.min.js').size > 200000 ? true : '缺少 lib/three.min.js');
+t('方位角转地盘二十四山精准（子0° 卯90° 午180° 酉270°）', () => {
+  for (const [d, s] of [[0,'子'],[90,'卯'],[180,'午'],[270,'酉'],[315,'乾']]) {
+    if (app.degToShan(d).shan !== s) return `${d}° 错`;
+  }
+  return app.degToShan(7.4).riding === '子癸' ? true : '骑线未识别';
 });
 
-console.log('\n— 本地引擎资源与站点接入 —');
-t('本地 MapLibre GL 引擎文件存在（不依赖外部 CDN）', () =>
-  fs.existsSync(D + 'lib/maplibre-gl.js') && fs.existsSync(D + 'lib/maplibre-gl.css') ? true : '缺少 lib/maplibre-gl.*');
+console.log('\n— 站点接入与缓存 —');
 const idxHtml = fs.readFileSync(D + 'index.html', 'utf8');
 const swJs = fs.readFileSync(D + 'sw.js', 'utf8');
-t('观山首页已挂接 shapan.html 入口', () => /href="shapan\.html"/.test(idxHtml) ? true : '缺少入口');
-t('sw.js 已升至 v51 且缓存 shapan.html/shapan.js', () => {
+t('观山首页已挂接 shapan.html', () => /href="shapan\.html"/.test(idxHtml) ? true : '缺少入口');
+t('sw.js 已升至 v54 且缓存 three.min.js 与 terrain3d.js', () => {
   const m = swJs.match(/guanshan-v(\d+)/);
-  return m && +m[1] >= 51 && swJs.includes('shapan.html') && swJs.includes('shapan.js') ? true : 'sw 未更新';
+  return m && +m[1] >= 54 && swJs.includes('three.min.js') && swJs.includes('terrain3d.js') ? true : 'sw 未更新';
 });
 
 console.log('\n— DOM 页面冒烟 —');
@@ -68,17 +69,7 @@ dom.virtualConsole.on('jsdomError', e => {
   if (!/Not implemented|getContext/.test(e.message)) errs.push(e.message);
 });
 const w = dom.window, d = w.document;
-// 提供轻量 MapLibre stub 验证 UI 逻辑零报错
-w.maplibregl = {
-  Map: function() {
-    return {
-      on(){}, getBearing(){ return 0; }, getCenter(){ return { lng: 115.545, lat: 26.326 }; },
-      queryTerrainElevation(){ return 240; }, flyTo(){}, easeTo(){}, setTerrain(){},
-      setLayoutProperty(){}, addSource(){}, addLayer(){}, getSource(){ return { setData(){} }; }
-    };
-  }
-};
-['data/kandi.js', 'shapan.js'].forEach(f => {
+['data/kandi.js', 'data/terrain3d.js', 'shapan.js'].forEach(f => {
   const sc = d.createElement('script');
   sc.textContent = fs.readFileSync(D + f, 'utf8');
   d.body.appendChild(sc);
@@ -86,10 +77,10 @@ w.maplibregl = {
 
 setTimeout(() => {
   t('shapan.html 零脚本报错', () => errs.length === 0 ? true : errs.slice(0, 2).join(' | '));
-  t('透明二十四山罗盘 SVG 已渲染 24 个山字', () => d.querySelectorAll('#compass-svg text').length >= 24 ? true : 'SVG 未渲染');
-  t('名山案例抽屉渲染 10 张卡片', () => d.querySelectorAll('#place-grid .pcard').length === 10 ? true : '实为 ' + d.querySelectorAll('#place-grid .pcard').length);
+  t('顶部渲染 3 个样板切换标签', () => d.querySelectorAll('#model-tabs .mtab').length === 3 ? true : '实为 ' + d.querySelectorAll('#model-tabs .mtab').length);
+  t('默认展示第一个样板的教材解析与出处', () => /蜂腰鹤膝/.test(d.getElementById('teach-title').textContent) ? true : d.getElementById('teach-title').textContent);
   d.querySelector('[data-drawer="liqi"]').click();
-  t('点击罗盘理气打开抽屉', () => d.getElementById('drawer-liqi').classList.contains('on') ? true : '未打开');
+  t('点击地盘理气打开理气对照抽屉', () => d.getElementById('drawer-liqi').classList.contains('on') ? true : '未打开');
 
   console.log(`\n${fail ? '❌ ' + fail + ' 项未通过' : '✅ 全部 ' + pass + ' 项通过'}`);
   process.exit(fail ? 1 : 0);

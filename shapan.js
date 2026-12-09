@@ -1,24 +1,12 @@
-// 观山地球 · 真卫星 3D 地形与地盘二十四山罗盘引擎（基于 MapLibre GL + Esri 高清卫星 + AWS 真实高程）
+// 观山 · 写实 3D 地形沙盘引擎（Three.js + A100 FLUX 航拍实景贴图 + 水力侵蚀 16-bit 高程）
 (function(global){
   'use strict';
 
   const S24 = (typeof KD_S24 !== 'undefined') ? KD_S24 :
     ['子','癸','丑','艮','寅','甲','卯','乙','辰','巽','巳','丙','午','丁','未','坤','申','庚','酉','辛','戌','乾','亥','壬'];
+  const SIZE = 24; // 3D 世界边长（-12 .. +12）
 
-  const PLACES = [
-    { id: 'sanliao', name: '江西兴国 · 三僚村', sub: '杨公三僚发源地 · 曾氏总祠', lng: 115.545, lat: 26.326, zoom: 13.6, pitch: 62, bearing: -20, lec: 'H11' },
-    { id: 'meijiao', name: '三僚外围 · 大干龙全景', sub: '俯瞰方圆十公里剥换与总水口', lng: 115.535, lat: 26.332, zoom: 11.8, pitch: 58, bearing: -10, lec: 'B4' },
-    { id: 'shisanling', name: '北京昌平 · 明十三陵', sub: '天寿山三面环抱 · 大干龙开帐', lng: 116.224, lat: 40.258, zoom: 12.2, pitch: 60, bearing: -8, lec: 'B23' },
-    { id: 'xiuning', name: '安徽休宁 · 徽州山水', sub: '戴东源故里 · 曲水环抱地形', lng: 118.191, lat: 29.788, zoom: 12.6, pitch: 60, bearing: 15, lec: 'H8' },
-    { id: 'yongchun', name: '福建永春 · 桃溪山谷', sub: '闽南重山狭谷 · 练辨凹风水口', lng: 118.294, lat: 25.321, zoom: 12.6, pitch: 62, bearing: 10, lec: 'C19' },
-    { id: 'hongcun', name: '安徽黟县 · 宏村', sub: '枕雷岗山 · 典型古村靠山堂局', lng: 117.986, lat: 30.002, zoom: 13.8, pitch: 60, bearing: 0, lec: 'D2' },
-    { id: 'yangxianling', name: '江西赣州 · 杨仙岭', sub: '赣州名山与章贡二水交汇', lng: 114.985, lat: 25.847, zoom: 12.6, pitch: 60, bearing: -25, lec: 'E5' },
-    { id: 'wudang', name: '湖北十堰 · 武当山', sub: '七十二峰朝大顶 · 众山朝拜', lng: 111.004, lat: 32.400, zoom: 12.8, pitch: 65, bearing: 18, lec: 'C5' },
-    { id: 'qingcheng', name: '四川都江堰 · 青城山', sub: '岷江出山口 · 重峦叠嶂环抱', lng: 103.570, lat: 30.896, zoom: 12.8, pitch: 62, bearing: -15, lec: 'D7' },
-    { id: 'huangshan', name: '安徽黄山 · 光明顶', sub: '典型尖峻火星与奇峰剥换', lng: 118.167, lat: 30.133, zoom: 12.6, pitch: 65, bearing: 20, lec: 'B11' }
-  ];
-
-  // ===== 地理与罗盘换算 =====
+  function clamp(v, a, b){ return v < a ? a : (v > b ? b : v); }
   function normDeg(d){ return ((d % 360) + 360) % 360; }
   function degToShan(deg){
     const d = normDeg(deg);
@@ -35,175 +23,436 @@
     }
     return { shan, idx, deg: Math.round(d * 10) / 10, riding };
   }
-  function haversineM(lat1, lng1, lat2, lng2){
-    const R = 6371000;
-    const dLat = (lat2 - lat1) * Math.PI / 180;
-    const dLng = (lng2 - lng1) * Math.PI / 180;
-    const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
-    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  }
-  function geoBearing(lat1, lng1, lat2, lng2){
-    const f1 = lat1 * Math.PI / 180, f2 = lat2 * Math.PI / 180;
-    const dl = (lng2 - lng1) * Math.PI / 180;
-    const y = Math.sin(dl) * Math.cos(f2);
-    const x = Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl);
-    return normDeg(Math.atan2(y, x) * 180 / Math.PI);
-  }
-  function destPoint(lat, lng, bearingDeg, distM){
-    const R = 6371000;
-    const dr = distM / R;
-    const br = bearingDeg * Math.PI / 180;
-    const f1 = lat * Math.PI / 180, l1 = lng * Math.PI / 180;
-    const f2 = Math.asin(Math.sin(f1) * Math.cos(dr) + Math.cos(f1) * Math.sin(dr) * Math.cos(br));
-    const l2 = l1 + Math.atan2(Math.sin(br) * Math.sin(dr) * Math.cos(f1), Math.cos(dr) - Math.sin(f1) * Math.sin(f2));
-    return { lat: f2 * 180 / Math.PI, lng: l2 * 180 / Math.PI };
+  function bearingFromXY(x1, y1, x2, y2){
+    return normDeg(Math.atan2(x2 - x1, -(y2 - y1)) * 180 / Math.PI);
   }
 
-  // ===== 绘制透明地盘二十四山 SVG 罗盘 =====
-  function buildCompassSVG(svg, showRays, xiangDeg){
-    if (!svg) return;
-    const R_OUT = 186, R_MID = 152, R_IN = 122;
-    let html = `<defs>
-      <radialGradient id="cg" cx="50%" cy="50%" r="50%">
-        <stop offset="55%" stop-color="#0b1016" stop-opacity="0"/>
-        <stop offset="72%" stop-color="#0b1016" stop-opacity="0.48"/>
-        <stop offset="100%" stop-color="#0b1016" stop-opacity="0.62"/>
-      </radialGradient>
-    </defs>`;
-    // 半透明暗金环底，中间全透方便直接看真山
-    html += `<circle cx="0" cy="0" r="${R_OUT}" fill="url(#cg)" stroke="#e8cf9b" stroke-width="1.6" stroke-opacity="0.88"/>`;
-    html += `<circle cx="0" cy="0" r="${R_MID}" fill="none" stroke="#d4b16a" stroke-width="1" stroke-opacity="0.65"/>`;
-    html += `<circle cx="0" cy="0" r="${R_IN}" fill="none" stroke="#d4b16a" stroke-width="0.9" stroke-opacity="0.5"/>`;
+  // 生成透明 24 山罗盘 CanvasTexture（贴到 3D 山体上）
+  function makeCompassTexture(xiangDeg){
+    const cv = document.createElement('canvas');
+    cv.width = 1024; cv.height = 1024;
+    const ctx = cv.getContext('2d');
+    const cx = 512, cy = 512;
+    const R_OUT = 468, R_MID = 382, R_IN = 300;
 
-    // 360° 精细刻度
-    for (let d = 0; d < 360; d += 5) {
-      const a = (d - 90) * Math.PI / 180;
-      const major = (d % 15 === 0);
-      const r1 = major ? R_OUT - 9 : R_OUT - 5;
-      html += `<line x1="${(Math.cos(a)*r1).toFixed(1)}" y1="${(Math.sin(a)*r1).toFixed(1)}" x2="${(Math.cos(a)*R_OUT).toFixed(1)}" y2="${(Math.sin(a)*R_OUT).toFixed(1)}" stroke="#f4dfad" stroke-width="${major?1.1:0.6}" stroke-opacity="${major?0.75:0.4}"/>`;
-    }
+    // 外环半透明暗金底，中心通透
+    const g = ctx.createRadialGradient(cx, cy, 240, cx, cy, R_OUT);
+    g.addColorStop(0, 'rgba(10,16,22,0)');
+    g.addColorStop(0.55, 'rgba(10,16,22,0.52)');
+    g.addColorStop(1, 'rgba(10,16,22,0.72)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(cx, cy, R_OUT, 0, Math.PI * 2); ctx.fill();
 
-    const xiangInfo = degToShan(xiangDeg);
-    const zuoInfo = degToShan(xiangDeg + 180);
+    ctx.strokeStyle = 'rgba(240,214,154,0.92)'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(cx, cy, R_OUT, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(212,177,106,0.65)'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(cx, cy, R_MID, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, R_IN, 0, Math.PI * 2); ctx.stroke();
 
-    // 24山格线 + 放射线 + 山字
+    const xiang = degToShan(xiangDeg);
+    const zuo = degToShan(xiangDeg + 180);
+
     for (let i = 0; i < 24; i++) {
-      const edgeRad = (i * 15 - 7.5 - 90) * Math.PI / 180;
-      const rStart = showRays ? 22 : R_IN;
-      html += `<line x1="${(Math.cos(edgeRad)*rStart).toFixed(1)}" y1="${(Math.sin(edgeRad)*rStart).toFixed(1)}" x2="${(Math.cos(edgeRad)*R_OUT).toFixed(1)}" y2="${(Math.sin(edgeRad)*R_OUT).toFixed(1)}" stroke="#d4b16a" stroke-width="${showRays?0.65:0.9}" stroke-opacity="${showRays?0.36:0.55}"/>`;
+      const ea = (i * 15 - 7.5 - 90) * Math.PI / 180;
+      ctx.strokeStyle = 'rgba(212,177,106,0.45)'; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(ea) * 90, cy + Math.sin(ea) * 90);
+      ctx.lineTo(cx + Math.cos(ea) * R_OUT, cy + Math.sin(ea) * R_OUT);
+      ctx.stroke();
 
-      const deg = i * 15;
-      const rad = (deg - 90) * Math.PI / 180;
+      const a = (i * 15 - 90) * Math.PI / 180;
+      const rTxt = (R_OUT + R_MID) * 0.5;
+      const tx = cx + Math.cos(a) * rTxt, ty = cy + Math.sin(a) * rTxt;
       const s = S24[i];
-      const tx = Math.cos(rad) * ((R_OUT + R_MID) * 0.5);
-      const ty = Math.sin(rad) * ((R_OUT + R_MID) * 0.5);
-      const isX = s === xiangInfo.shan, isZ = s === zuoInfo.shan;
-      const fill = isX ? '#ff7d6b' : (isZ ? '#74c8e2' : '#f6ecd4');
-      html += `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" fill="${fill}" font-size="${(isX||isZ)?15:13.5}" font-weight="700" font-family="Songti SC,Noto Serif SC,serif" text-anchor="middle" dominant-baseline="central" transform="rotate(${deg} ${tx.toFixed(1)} ${ty.toFixed(1)})">${s}</text>`;
-
-      // 八卦四正标记（内圈）
-      if (i % 3 === 0) {
-        const gua = ['坎北','艮东北','震东','巽东南','离南','坤西南','兑西','乾西北'][i / 3];
-        const gx = Math.cos(rad) * ((R_MID + R_IN) * 0.5);
-        const gy = Math.sin(rad) * ((R_MID + R_IN) * 0.5);
-        html += `<text x="${gx.toFixed(1)}" y="${gy.toFixed(1)}" fill="#d4b16a" font-size="9.5" font-weight="600" text-anchor="middle" dominant-baseline="central" transform="rotate(${deg} ${gx.toFixed(1)} ${gy.toFixed(1)})">${gua}</text>`;
-      }
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.rotate(i * 15 * Math.PI / 180);
+      ctx.fillStyle = s === xiang.shan ? '#ff7d6b' : (s === zuo.shan ? '#75c8e2' : '#f7edd6');
+      ctx.font = '700 38px "Songti SC","Noto Serif SC",serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(s, 0, 0);
+      ctx.restore();
     }
 
     // 坐山→朝向 天心红线
     const xr = (xiangDeg - 90) * Math.PI / 180;
-    const x1 = Math.cos(xr) * -194, y1 = Math.sin(xr) * -194;
-    const x2 = Math.cos(xr) * 194, y2 = Math.sin(xr) * 194;
-    html += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#ff6b57" stroke-width="2" stroke-opacity="0.92" stroke-dasharray="6 3"/>`;
-    html += `<circle cx="${(Math.cos(xr)*188).toFixed(1)}" cy="${(Math.sin(xr)*188).toFixed(1)}" r="4.5" fill="#ff6b57" stroke="#fff" stroke-width="1.2"/>`;
-    svg.innerHTML = html;
+    ctx.strokeStyle = '#ff6b57'; ctx.lineWidth = 5;
+    ctx.setLineDash([18, 10]);
+    ctx.beginPath();
+    ctx.moveTo(cx - Math.cos(xr) * 485, cy - Math.sin(xr) * 485);
+    ctx.lineTo(cx + Math.cos(xr) * 485, cy + Math.sin(xr) * 485);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#ff6b57';
+    ctx.beginPath(); ctx.arc(cx + Math.cos(xr) * 470, cy + Math.sin(xr) * 470, 12, 0, Math.PI * 2); ctx.fill();
+
+    const tex = new THREE.CanvasTexture(cv);
+    tex.anisotropy = 4;
+    return tex;
   }
 
-  // ===== 主应用 =====
   function createApp(){
     const $ = s => document.querySelector(s);
+    const list = (typeof TERRAIN3D !== 'undefined') ? TERRAIN3D : [];
     const state = {
-      base: 'gaode',        // 'gaode' | 'google' | 'topo'
-      labels: true,
-      rays: true,
-      compassOn: true,
-      is3D: true,
-      exag: 1.6,
-      alpha: 0.88,
-      xiangDeg: 180,        // 默认子山午向
-      liji: null,           // {lng, lat}
-      pickMode: '',         // '' | 'prof1' | 'prof2' | 'long' | 'lai' | 'qu' | 'feng'
+      cur: null,
+      gridN: 256,
+      heights: null,       // Float32Array (256x256, meters)
+      exag: 1.15,
+      sunDeg: 315,
+      showLabels: true,
+      showCompass: false,
+      point: [0, 0],       // [-1..1, -1..1]
+      bearing: 180,
+      profilePts: null,
+      pickMode: '',        // '' | 'prof1' | 'prof2' | 'long' | 'lai' | 'qu' | 'feng'
       profStart: null,
-      liqi: { long: '', lai: [], qu: [], feng: [] }
+      liqi: { long: '', lai: [], qu: [], feng: [] },
+      // 轨道相机球坐标
+      cam: { yaw: -0.45, pitch: 0.64, dist: 23.5, tx: 0, ty: 1.6, tz: 0 },
+      targetCam: null
     };
 
-    let map = null;
-    let toastTimer = null;
+    let renderer, scene, camera, sunLight, terrainMesh, skirtGroup, waterMesh, compassMesh, profLine, pinMesh;
+    let rafId = 0;
 
-    function toast(msg, ms){
-      const el = $('#toast');
-      if (!el) return;
-      el.textContent = msg;
-      el.classList.add('on');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => el.classList.remove('on'), ms || 2400);
+    function normToWorld(nx, ny, hMeters){
+      const m = state.cur;
+      const wx = nx * (SIZE * 0.5);
+      const wz = ny * (SIZE * 0.5);
+      const relief = Math.max(1, m.maxH - m.minH);
+      const wy = ((hMeters - m.minH) / relief) * 5.8 * state.exag;
+      return new THREE.Vector3(wx, wy, wz);
     }
 
-    function updateCompassTransform(){
-      const svg = $('#compass-svg');
-      if (!svg || !map) return;
-      const b = map.getBearing();
-      svg.style.transform = `rotate(${-b}deg)`;
-      svg.style.opacity = String(state.alpha);
-      const xiang = degToShan(state.xiangDeg);
-      const zuo = degToShan(state.xiangDeg + 180);
-      if ($('#hud-zx')) {
-        $('#hud-zx').innerHTML = `罗盘 <b>${zuo.shan}山${xiang.shan}向</b> · ${xiang.deg}°` + (xiang.riding ? ` <span class="bad">骑线${xiang.riding}</span>` : '');
+    function sampleH(nx, ny){
+      if (!state.heights) return 0;
+      const N = state.gridN;
+      const fx = clamp((nx + 1) * 0.5 * (N - 1), 0, N - 1.001);
+      const fy = clamp((ny + 1) * 0.5 * (N - 1), 0, N - 1.001);
+      const ix = fx | 0, iy = fy | 0, dx = fx - ix, dy = fy - iy;
+      const H = state.heights;
+      const a = H[iy * N + ix], b = H[iy * N + ix + 1];
+      const c = H[(iy + 1) * N + ix], d = H[(iy + 1) * N + ix + 1];
+      return (a * (1 - dx) + b * dx) * (1 - dy) + (c * (1 - dx) + d * dx) * dy;
+    }
+
+    function initThree(){
+      const wrap = $('#gl-wrap');
+      if (!wrap || typeof THREE === 'undefined') return;
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(wrap.clientWidth || window.innerWidth, wrap.clientHeight || window.innerHeight);
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+      wrap.appendChild(renderer.domElement);
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x6d8ea4);
+      scene.fog = new THREE.FogExp2(0x7c9bb0, 0.0115);
+
+      camera = new THREE.PerspectiveCamera(42, (wrap.clientWidth || 800) / (wrap.clientHeight || 600), 0.2, 220);
+
+      // 晨光天穹（渐变天空球）
+      const skyGeo = new THREE.SphereGeometry(120, 24, 16);
+      const pos = skyGeo.attributes.position;
+      const cols = [];
+      const cTop = new THREE.Color(0x284b6e), cMid = new THREE.Color(0x88aac0), cBot = new THREE.Color(0x1b2832);
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i) / 120;
+        const c = y >= 0 ? cMid.clone().lerp(cTop, Math.pow(y, 0.65)) : cMid.clone().lerp(cBot, Math.min(1, -y * 2.5));
+        cols.push(c.r, c.g, c.b);
       }
-      if ($('#val-xiang')) $('#val-xiang').textContent = `${zuo.shan}山${xiang.shan}向`;
+      skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+      const skyMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false });
+      scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+      // 天光 + 太阳主光 + 柔和背光
+      scene.add(new THREE.HemisphereLight(0xdbeeff, 0x3b4a3e, 0.72));
+      sunLight = new THREE.DirectionalLight(0xfff1d6, 1.35);
+      updateSunPos();
+      scene.add(sunLight);
+      const fill = new THREE.DirectionalLight(0x8ab4d8, 0.32);
+      fill.position.set(16, 10, 18);
+      scene.add(fill);
+
+      // 选点立极标针
+      const pinGeo = new THREE.CylinderGeometry(0.05, 0.02, 1.1, 10);
+      const pinMat = new THREE.MeshStandardMaterial({ color: 0xf4d27e, roughness: 0.35, metalness: 0.4 });
+      const headGeo = new THREE.SphereGeometry(0.18, 14, 12);
+      const headMat = new THREE.MeshStandardMaterial({ color: 0xd94b38, roughness: 0.3 });
+      pinMesh = new THREE.Group();
+      const stem = new THREE.Mesh(pinGeo, pinMat); stem.position.y = 0.55;
+      const head = new THREE.Mesh(headGeo, headMat); head.position.y = 1.15;
+      pinMesh.add(stem, head);
+      scene.add(pinMesh);
+
+      window.addEventListener('resize', () => {
+        if (!renderer || !camera) return;
+        const w = wrap.clientWidth || window.innerWidth, h = wrap.clientHeight || window.innerHeight;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      });
+
+      bindOrbitControls(wrap);
+      animate();
     }
 
-    function updateCenterElev(){
-      if (!map || !$('#hud-elev')) return;
-      const c = map.getCenter();
-      const elev = typeof map.queryTerrainElevation === 'function' ? map.queryTerrainElevation(c, { exaggerated: false }) : null;
-      if (elev != null && isFinite(elev)) {
-        $('#hud-elev').innerHTML = `中心海拔 <b>${Math.round(elev)}m</b> · ${c.lat.toFixed(4)}°N, ${c.lng.toFixed(4)}°E`;
-      } else {
-        $('#hud-elev').innerHTML = `中心 <b>${c.lat.toFixed(4)}°N, ${c.lng.toFixed(4)}°E</b>`;
-      }
+    function updateSunPos(){
+      if (!sunLight) return;
+      const r = state.sunDeg * Math.PI / 180;
+      sunLight.position.set(Math.sin(r) * 26, 22, -Math.cos(r) * 26);
     }
 
-    function redrawCompass(){
-      buildCompassSVG($('#compass-svg'), state.rays, state.xiangDeg);
-      updateCompassTransform();
-    }
-
-    // ===== 渲染真实海拔剖面图 =====
-    function runProfile(p1, p2){
-      if (!map || typeof map.queryTerrainElevation !== 'function') return;
-      const samples = 60;
-      const hs = [];
-      for (let i = 0; i <= samples; i++) {
-        const f = i / samples;
-        const lng = p1.lng + (p2.lng - p1.lng) * f;
-        const lat = p1.lat + (p2.lat - p1.lat) * f;
-        const e = map.queryTerrainElevation({ lng, lat }, { exaggerated: false });
-        hs.push(e != null && isFinite(e) ? e : 0);
-      }
-      // 在3D卫星图上画出剖面红金切线
-      if (map.getSource('overlay-line')) {
-        map.getSource('overlay-line').setData({
-          type: 'Feature',
-          geometry: { type: 'LineString', coordinates: [[p1.lng, p1.lat], [p2.lng, p2.lat]] }
+    function updateCamera(){
+      if (!camera) return;
+      if (state.targetCam) {
+        const tc = state.targetCam, c = state.cam;
+        let done = true;
+        ['yaw','pitch','dist','tx','ty','tz'].forEach(k => {
+          const d = tc[k] - c[k];
+          if (Math.abs(d) > 0.004) { c[k] += d * 0.14; done = false; }
+          else c[k] = tc[k];
         });
+        if (done) state.targetCam = null;
       }
-      drawProfileCanvas(hs, p1, p2);
+      const c = state.cam;
+      const cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
+      camera.position.set(
+        c.tx + Math.sin(c.yaw) * cp * c.dist,
+        c.ty + sp * c.dist,
+        c.tz + Math.cos(c.yaw) * cp * c.dist
+      );
+      camera.lookAt(c.tx, c.ty, c.tz);
     }
 
-    function drawProfileCanvas(hs, p1, p2){
-      const cv = $('#prof-canvas');
-      if (!cv) return;
+    // 同步 3D 投影地标 DOM
+    function updateLabels(){
+      const layer = $('#labels-layer');
+      if (!layer || !camera || !state.cur) return;
+      layer.style.display = state.showLabels ? 'block' : 'none';
+      if (!state.showLabels) return;
+      const w = window.innerWidth, h = window.innerHeight;
+      const pins = layer.querySelectorAll('.m-pin');
+      const markers = state.cur.markers || [];
+      pins.forEach((el, i) => {
+        const m = markers[i];
+        if (!m) return;
+        const v = normToWorld(m.x, m.y, sampleH(m.x, m.y));
+        v.y += 0.25;
+        v.project(camera);
+        if (v.z > 1) { el.style.opacity = '0'; return; }
+        const sx = (v.x * 0.5 + 0.5) * w;
+        const sy = (-v.y * 0.5 + 0.5) * h;
+        el.style.opacity = '1';
+        el.style.left = sx.toFixed(1) + 'px';
+        el.style.top = sy.toFixed(1) + 'px';
+      });
+    }
+
+    function animate(){
+      rafId = requestAnimationFrame(animate);
+      updateCamera();
+      if (renderer && scene && camera) {
+        renderer.render(scene, camera);
+        updateLabels();
+      }
+    }
+
+    // ===== 加载指定 3D 地形模型（高程 PNG + A100 FLUX 航拍 WebP 贴图）=====
+    function loadModel(model){
+      state.cur = model;
+      state.point = model.defaultPoint ? model.defaultPoint.slice() : [0, 0];
+      state.bearing = model.defaultBearing != null ? model.defaultBearing : 180;
+      state.profilePts = model.defaultProfile ? model.defaultProfile.slice() : [-0.6, 0, 0.6, 0];
+      state.liqi = { long: '', lai: [], qu: [], feng: [] };
+      state.pickMode = '';
+
+      if ($('#loading')) $('#loading').classList.add('on');
+      if ($('#cur-name')) $('#cur-name').textContent = model.name;
+      if ($('#cur-cat')) $('#cur-cat').textContent = model.cat;
+      if ($('#teach-title')) $('#teach-title').textContent = `${model.name} · ${model.sub}`;
+      if ($('#teach-p')) $('#teach-p').textContent = model.teach;
+      if ($('#teach-src')) $('#teach-src').textContent = `出处：${model.src} · 海拔 ${Math.round(model.minH)}–${Math.round(model.maxH)}m`;
+      if ($('#teach-lec')) $('#teach-lec').href = `./#lec=${model.lec}`;
+      document.querySelectorAll('.mtab').forEach(b => b.classList.toggle('on', b.dataset.mid === model.id));
+
+      // 构建地标 DOM
+      const layer = $('#labels-layer');
+      if (layer) {
+        layer.innerHTML = (model.markers || []).map(m =>
+          `<div class="m-pin ${m.kind || ''}"><div class="m-tag">${m.label}</div><div class="m-stem"></div><div class="m-dot"></div></div>`
+        ).join('');
+      }
+
+      if (!scene) { syncUI(); return; }
+
+      // 并行加载 16-bit 高程图与 FLUX 写实航拍贴图
+      const hImg = new Image();
+      hImg.crossOrigin = 'anonymous';
+      const texLoader = new THREE.TextureLoader();
+
+      let hReady = false, tReady = false, colorTex = null;
+      const finish = () => {
+        if (!hReady || !tReady) return;
+        buildTerrainMesh(colorTex);
+        if ($('#loading')) $('#loading').classList.remove('on');
+        syncUI();
+        renderProfile();
+      };
+
+      hImg.onload = () => {
+        const cv = document.createElement('canvas');
+        const N = hImg.width || 256;
+        state.gridN = N;
+        cv.width = N; cv.height = N;
+        const c2 = cv.getContext('2d');
+        c2.drawImage(hImg, 0, 0);
+        const px = c2.getImageData(0, 0, N, N).data;
+        const arr = new Float32Array(N * N);
+        const relief = model.maxH - model.minH;
+        for (let i = 0; i < N * N; i++) {
+          const v16 = (px[i * 4] << 8) | px[i * 4 + 1];
+          arr[i] = model.minH + (v16 / 65535) * relief;
+        }
+        state.heights = arr;
+        hReady = true;
+        finish();
+      };
+      hImg.src = model.heightImg;
+
+      texLoader.load(model.texImg, tex => {
+        tex.encoding = THREE.sRGBEncoding;
+        tex.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 4;
+        colorTex = tex;
+        tReady = true;
+        finish();
+      });
+    }
+
+    function buildTerrainMesh(colorTex){
+      if (terrainMesh) { scene.remove(terrainMesh); terrainMesh.geometry.dispose(); terrainMesh.material.dispose(); }
+      if (skirtGroup) { scene.remove(skirtGroup); }
+      if (waterMesh) { scene.remove(waterMesh); waterMesh.geometry.dispose(); waterMesh.material.dispose(); }
+
+      const N = state.gridN;
+      const geo = new THREE.PlaneBufferGeometry(SIZE, SIZE, N - 1, N - 1);
+      geo.rotateX(-Math.PI / 2);
+      const pos = geo.attributes.position;
+      const m = state.cur;
+      const relief = Math.max(1, m.maxH - m.minH);
+      const H = state.heights;
+      for (let i = 0; i < pos.count; i++) {
+        const y = ((H[i] - m.minH) / relief) * 5.8 * state.exag;
+        pos.setY(i, y);
+      }
+      geo.computeVertexNormals();
+
+      const mat = new THREE.MeshStandardMaterial({
+        map: colorTex,
+        bumpMap: colorTex,
+        bumpScale: 0.14,
+        roughness: 0.86,
+        metalness: 0.04
+      });
+      terrainMesh = new THREE.Mesh(geo, mat);
+      scene.add(terrainMesh);
+
+      // 四周木墨底座围裙（沙盘质感）
+      skirtGroup = new THREE.Group();
+      const skirtMat = new THREE.MeshStandardMaterial({ color: 0x1e252a, roughness: 0.9, side: THREE.DoubleSide });
+      const baseY = -1.1;
+      const makeWall = (pts) => {
+        const g = new THREE.BufferGeometry();
+        const verts = [];
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i], b = pts[i + 1];
+          verts.push(a.x, a.y, a.z, b.x, b.y, b.z, a.x, baseY, a.z);
+          verts.push(b.x, b.y, b.z, b.x, baseY, b.z, a.x, baseY, a.z);
+        }
+        g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+        g.computeVertexNormals();
+        skirtGroup.add(new THREE.Mesh(g, skirtMat));
+      };
+      const row = (gy) => Array.from({length: N}, (_, gx) => normToWorld(-1 + 2 * gx / (N - 1), -1 + 2 * gy / (N - 1), H[gy * N + gx]));
+      const col = (gx) => Array.from({length: N}, (_, gy) => normToWorld(-1 + 2 * gx / (N - 1), -1 + 2 * gy / (N - 1), H[gy * N + gx]));
+      makeWall(row(0)); makeWall(row(N - 1)); makeWall(col(0)); makeWall(col(N - 1));
+      scene.add(skirtGroup);
+
+      // 反光半透明水面
+      const waterY = ((m.waterLevel - m.minH) / relief) * 5.8 * state.exag;
+      const wGeo = new THREE.PlaneBufferGeometry(SIZE - 0.04, SIZE - 0.04);
+      wGeo.rotateX(-Math.PI / 2);
+      const wMat = new THREE.MeshPhongMaterial({
+        color: 0x1d5d76, specular: 0x8ccae0, shininess: 90, transparent: true, opacity: 0.42
+      });
+      waterMesh = new THREE.Mesh(wGeo, wMat);
+      waterMesh.position.y = Math.max(0.06, waterY);
+      scene.add(waterMesh);
+
+      updatePinAndCompass();
+      updateProfileLine3D();
+    }
+
+    function applyExag(){
+      if (!terrainMesh || !state.heights || !state.cur) return;
+      const pos = terrainMesh.geometry.attributes.position;
+      const m = state.cur, relief = Math.max(1, m.maxH - m.minH), H = state.heights;
+      for (let i = 0; i < pos.count; i++) {
+        pos.setY(i, ((H[i] - m.minH) / relief) * 5.8 * state.exag);
+      }
+      pos.needsUpdate = true;
+      terrainMesh.geometry.computeVertexNormals();
+      if (waterMesh) {
+        const wy = ((m.waterLevel - m.minH) / relief) * 5.8 * state.exag;
+        waterMesh.position.y = Math.max(0.06, wy);
+      }
+      updatePinAndCompass();
+      updateProfileLine3D();
+    }
+
+    function updatePinAndCompass(){
+      if (!state.cur || !state.heights) return;
+      const [nx, ny] = state.point;
+      const h = sampleH(nx, ny);
+      const p = normToWorld(nx, ny, h);
+      if (pinMesh) pinMesh.position.copy(p);
+
+      if (compassMesh) { scene.remove(compassMesh); compassMesh.geometry.dispose(); compassMesh.material.map.dispose(); compassMesh.material.dispose(); compassMesh = null; }
+      if (state.showCompass && scene) {
+        const g = new THREE.PlaneBufferGeometry(9.2, 9.2);
+        g.rotateX(-Math.PI / 2);
+        const tex = makeCompassTexture(state.bearing);
+        const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+        compassMesh = new THREE.Mesh(g, mat);
+        compassMesh.position.set(p.x, p.y + 0.55, p.z);
+        scene.add(compassMesh);
+      }
+    }
+
+    function updateProfileLine3D(){
+      if (profLine) { scene.remove(profLine); profLine.geometry.dispose(); profLine.material.dispose(); profLine = null; }
+      const drawerOn = $('#drawer-profile') && $('#drawer-profile').classList.contains('on');
+      if (!scene || !state.profilePts || !state.heights || !drawerOn) return;
+      const [x1, y1, x2, y2] = state.profilePts;
+      const pts = [];
+      for (let i = 0; i <= 48; i++) {
+        const f = i / 48;
+        const nx = x1 + (x2 - x1) * f, ny = y1 + (y2 - y1) * f;
+        const v = normToWorld(nx, ny, sampleH(nx, ny));
+        v.y += 0.16;
+        pts.push(v);
+      }
+      const g = new THREE.BufferGeometry().setFromPoints(pts);
+      profLine = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffd166 }));
+      scene.add(profLine);
+    }
+
+    function renderProfile(){
+      const cv = $('#prof-cv');
+      if (!cv || !state.profilePts || !state.heights || !state.cur) return;
       const ctx = cv.getContext('2d');
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const W = Math.max(260, Math.round(cv.getBoundingClientRect().width || 380));
@@ -212,9 +461,14 @@
       ctx.save(); ctx.scale(dpr, dpr);
       ctx.fillStyle = '#0c1116'; ctx.fillRect(0, 0, W, H);
 
+      const [x1, y1, x2, y2] = state.profilePts;
+      const samples = 64, hs = [];
+      for (let i = 0; i <= samples; i++) {
+        const f = i / samples;
+        hs.push(sampleH(x1 + (x2 - x1) * f, y1 + (y2 - y1) * f));
+      }
       const mn = Math.min(...hs), mx = Math.max(...hs), span = Math.max(5, mx - mn);
-      const padL = 38, padR = 12, padT = 16, padB = 22;
-      const cw = W - padL - padR, ch = H - padT - padB;
+      const padL = 38, padR = 12, padT = 16, padB = 22, cw = W - padL - padR, ch = H - padT - padB;
 
       ctx.strokeStyle = 'rgba(255,255,255,0.08)';
       ctx.fillStyle = '#8e99a4'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
@@ -223,99 +477,46 @@
         ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
         ctx.fillText(Math.round(mx - span * (g / 2)) + 'm', padL - 5, y);
       }
-
       ctx.beginPath();
       ctx.moveTo(padL, padT + ch);
-      hs.forEach((h, i) => {
-        ctx.lineTo(padL + (i / (hs.length - 1)) * cw, padT + (1 - (h - mn) / span) * ch);
-      });
+      hs.forEach((h, i) => ctx.lineTo(padL + (i / samples) * cw, padT + (1 - (h - mn) / span) * ch));
       ctx.lineTo(padL + cw, padT + ch); ctx.closePath();
-      const grd = ctx.createLinearGradient(0, padT, 0, padT + ch);
-      grd.addColorStop(0, 'rgba(212,177,106,0.48)');
-      grd.addColorStop(1, 'rgba(72,126,104,0.1)');
-      ctx.fillStyle = grd; ctx.fill();
-
+      const grad = ctx.createLinearGradient(0, padT, 0, padT + ch);
+      grad.addColorStop(0, 'rgba(212,177,106,0.48)'); grad.addColorStop(1, 'rgba(72,126,104,0.10)');
+      ctx.fillStyle = grad; ctx.fill();
       ctx.strokeStyle = '#f4dfad'; ctx.lineWidth = 2;
       ctx.beginPath();
       hs.forEach((h, i) => {
-        const x = padL + (i / (hs.length - 1)) * cw, y = padT + (1 - (h - mn) / span) * ch;
+        const x = padL + (i / samples) * cw, y = padT + (1 - (h - mn) / span) * ch;
         if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       });
       ctx.stroke();
 
-      const distM = Math.round(haversineM(p1.lat, p1.lng, p2.lat, p2.lng));
-      const dh = Math.round(hs[hs.length - 1] - hs[0]);
-      const br = geoBearing(p1.lat, p1.lng, p2.lat, p2.lng);
-      const sh = degToShan(br);
-      const ang = (Math.atan2(dh, Math.max(1, distM)) * 180 / Math.PI).toFixed(1);
-      const distStr = distM >= 1000 ? (distM / 1000).toFixed(2) + 'km' : distM + 'm';
-      const anHint = Math.abs(+ang) <= 6 ? '平缓适中（近案合「高不过眉、低不过膝」）' : (+ang > 12 ? '仰角偏高（若太近易逼压）' : '落差明显');
-      if ($('#prof-info')) {
-        $('#prof-info').innerHTML = `距离 <b>${distStr}</b> · 起点 <b>${Math.round(hs[0])}m</b> → 终点 <b>${Math.round(hs[hs.length-1])}m</b>（高差 <b>${dh>=0?'+':''}${dh}m</b>，仰角 ${ang}°）· 朝向 <b>${sh.shan}方</b> · ${anHint}`;
+      const distM = Math.round(Math.hypot(x2 - x1, y2 - y1) * (state.cur.spanM * 0.5));
+      const dh = Math.round(hs[samples] - hs[0]);
+      const mid = hs[samples >> 1], lmid = (hs[0] + hs[samples]) * 0.5;
+      const shape = mid > lmid + span * 0.12 ? '中段微凸（落脉 / 起泡）' :
+                    mid < lmid - span * 0.12 ? '中段下凹（凹沟 / 堂洼）' : '中段平缓';
+      if ($('#pinfo')) {
+        $('#pinfo').innerHTML = `距离 <b>${distM}m</b> · 高差 <b>${dh>=0?'+':''}${dh}m</b> · 形态：<b>${shape}</b>`;
       }
       ctx.restore();
     }
 
-    // ===== 360° 真山凹风环扫 =====
-    function runAofengScan(){
-      if (!map || typeof map.queryTerrainElevation !== 'function') return;
-      const c = state.liji || map.getCenter();
-      const h0 = map.queryTerrainElevation(c, { exaggerated: false }) || 0;
-      const results = [];
-      for (let i = 0; i < 24; i++) {
-        const deg = i * 15;
-        let maxAng = -90;
-        for (let r = 150; r <= 2400; r += 150) {
-          const pt = destPoint(c.lat, c.lng, deg, r);
-          const h = map.queryTerrainElevation({ lng: pt.lng, lat: pt.lat }, { exaggerated: false });
-          if (h != null && isFinite(h)) {
-            const ang = Math.atan2(h - h0, r) * 180 / Math.PI;
-            if (ang > maxAng) maxAng = ang;
-          }
-        }
-        results.push({ shan: S24[i], deg, elev: maxAng });
-      }
-      const avg = results.reduce((a, b) => a + b.elev, 0) / 24;
-      const gaps = [];
-      const features = [];
-      for (let i = 0; i < 24; i++) {
-        const prev = results[(i + 22) % 24].elev, next = results[(i + 2) % 24].elev, cur = results[i].elev;
-        const dip = (prev + next) * 0.5 - cur;
-        if ((dip >= 2.6 && cur < avg - 1.0) || (cur < -1.5 && avg > 1.5)) {
-          gaps.push(results[i]);
-          const p1 = destPoint(c.lat, c.lng, i * 15 - 7.5, 1600);
-          const p2 = destPoint(c.lat, c.lng, i * 15 + 7.5, 1600);
-          features.push({
-            type: 'Feature',
-            geometry: { type: 'Polygon', coordinates: [[[c.lng, c.lat], [p1.lng, p1.lat], [p2.lng, p2.lat], [c.lng, c.lat]]] }
-          });
-        }
-      }
-      if (map.getSource('overlay-aofeng')) {
-        map.getSource('overlay-aofeng').setData({ type: 'FeatureCollection', features });
-      }
-      if ($('#prof-info')) {
-        $('#prof-info').innerHTML = gaps.length
-          ? `⚠️ <b>360° 凹风环扫</b>：检出 <b>${gaps.map(g => g.shan + '方').join('、')}</b> 山脊明显低凹缺口（地图已用半透明红扇区标出）。`
-          : `✅ <b>360° 凹风环扫</b>：当前点四周方圆 2.4km 群山环抱较匀，未检出显著深凹缺口。`;
-      }
-      toast(gaps.length ? `检出 ${gaps.length} 处凹风缺口` : '四周环抱较匀，未见明显凹风');
-    }
-
-    // ===== 理气查表渲染 =====
     function renderLiqi(){
-      const xiang = degToShan(state.xiangDeg);
-      const zuo = degToShan(state.xiangDeg + 180);
-      const tags = $('#liqi-tags');
+      const xiang = degToShan(state.bearing);
+      const zuo = degToShan(state.bearing + 180);
+      if ($('#val-zx')) $('#val-zx').textContent = `${zuo.shan}山${xiang.shan}向 (${xiang.deg}°)`;
+      const tags = $('#lq-tags');
       if (tags) {
         const arr = [];
         if (state.liqi.long) arr.push(`<span class="ltag">入首龙：${state.liqi.long} <i data-rm="long">×</i></span>`);
         state.liqi.lai.forEach((x, i) => arr.push(`<span class="ltag">来水：${x.d} <i data-rm="lai:${i}">×</i></span>`));
         state.liqi.qu.forEach((x, i) => arr.push(`<span class="ltag">去水：${x.d} <i data-rm="qu:${i}">×</i></span>`));
         state.liqi.feng.forEach((x, i) => arr.push(`<span class="ltag">砂峰：${x.d} <i data-rm="feng:${i}">×</i></span>`));
-        tags.innerHTML = arr.length ? arr.join('') : '<span style="color:var(--mute);font-size:12px">先点「以当前中心为立极点」，再点下方按钮后在真山上点选入首龙/来水/去水/砂峰。</span>';
+        tags.innerHTML = arr.length ? arr.join('') : '<span style="color:var(--mute);font-size:12px">点上方按钮后，直接在 3D 山体上点一下即可自动读山并对照杨公口诀。</span>';
       }
-      const res = $('#liqi-res');
+      const res = $('#lq-res');
       if (res && typeof kdCheck === 'function') {
         const hits = kdCheck({ zuo: zuo.shan, long: state.liqi.long, lai: state.liqi.lai, qu: state.liqi.qu, feng: state.liqi.feng });
         res.innerHTML = hits.length ? hits.map(h => {
@@ -325,273 +526,159 @@
       }
     }
 
+    function syncUI(){
+      if (!state.cur) return;
+      const h = state.heights ? Math.round(sampleH(state.point[0], state.point[1])) : '--';
+      const xiang = degToShan(state.bearing), zuo = degToShan(state.bearing + 180);
+      if ($('#hud-read')) $('#hud-read').innerHTML = `立极海拔 <b>${h}m</b> · <b>${zuo.shan}山${xiang.shan}向</b>`;
+      if ($('#btn-labels')) $('#btn-labels').classList.toggle('on', state.showLabels);
+      if ($('#btn-compass')) $('#btn-compass').classList.toggle('on', state.showCompass);
+      renderLiqi();
+    }
+
     function openDrawer(name){
       document.querySelectorAll('.drawer').forEach(d => d.classList.toggle('on', d.id === 'drawer-' + name));
-      document.querySelectorAll('.dock-btn').forEach(b => b.classList.toggle('on', b.dataset.drawer === name));
-      if (name === 'liqi') renderLiqi();
+      document.querySelectorAll('.dbtn').forEach(b => b.classList.toggle('on', b.dataset.drawer === name));
+      if (name === 'profile') { updateProfileLine3D(); renderProfile(); }
+      else { updateProfileLine3D(); }
+      if (name === 'liqi') { state.showCompass = true; updatePinAndCompass(); syncUI(); }
     }
     function closeDrawers(){
       document.querySelectorAll('.drawer').forEach(d => d.classList.remove('on'));
-      document.querySelectorAll('.dock-btn').forEach(b => b.classList.remove('on'));
+      document.querySelectorAll('.dbtn').forEach(b => b.classList.remove('on'));
+      updateProfileLine3D();
     }
 
-    function flyToPlace(p){
-      if (!map) return;
-      map.flyTo({ center: [p.lng, p.lat], zoom: p.zoom || 13, pitch: state.is3D ? (p.pitch || 60) : 0, bearing: p.bearing || 0, duration: 1400 });
-      state.liji = { lng: p.lng, lat: p.lat };
-      toast(`已飞往：${p.name}`);
-      closeDrawers();
-    }
+    // ===== 轨道旋转 / 缩放 / 3D 射线点选 =====
+    function bindOrbitControls(el){
+      let dragging = false, moved = false, lx = 0, ly = 0, pinch = 0;
+      const raycaster = new THREE.Raycaster();
 
-    function renderPlaces(){
-      const grid = $('#place-grid');
-      if (!grid) return;
-      grid.innerHTML = PLACES.map(p => `<button type="button" class="pcard" data-pid="${p.id}"><b>${p.name}</b><span>${p.sub}</span></button>`).join('');
-    }
-
-    // ===== 初始化 MapLibre 3D 卫星地球 =====
-    function initMap(){
-      if (typeof maplibregl === 'undefined') {
-        toast('3D 地球引擎加载失败，请刷新重试', 5000);
-        return;
-      }
-      const sp = new URLSearchParams(location.search);
-      const qid = sp.get('real') || sp.get('id') || 'sanliao';
-      const start = PLACES.find(p => p.id === qid || ('real_' + p.id) === qid) || PLACES[0];
-      state.liji = { lng: start.lng, lat: start.lat };
-
-      map = new maplibregl.Map({
-        container: 'map',
-        center: [start.lng, start.lat],
-        zoom: start.zoom,
-        pitch: start.pitch,
-        bearing: start.bearing,
-        maxPitch: 82,
-        maxZoom: 19,
-        fadeDuration: 120,
-        antialias: true,
-        style: {
-          version: 8,
-          sources: {
-            gaode: {
-              type: 'raster',
-              tiles: [
-                'https://webst01.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}',
-                'https://webst02.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}',
-                'https://webst03.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}',
-                'https://webst04.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}'
-              ],
-              tileSize: 256, maxzoom: 18, attribution: '高德卫星'
-            },
-            bing: {
-              type: 'raster',
-              tiles: [
-                'https://ecn.t0.tiles.virtualearth.net/tiles/a{quadkey}.jpeg?g=14200',
-                'https://ecn.t1.tiles.virtualearth.net/tiles/a{quadkey}.jpeg?g=14200',
-                'https://ecn.t2.tiles.virtualearth.net/tiles/a{quadkey}.jpeg?g=14200',
-                'https://ecn.t3.tiles.virtualearth.net/tiles/a{quadkey}.jpeg?g=14200'
-              ],
-              tileSize: 256, maxzoom: 19, attribution: 'Bing Aerial'
-            },
-            topo: {
-              type: 'raster',
-              tiles: [
-                'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}'
-              ],
-              tileSize: 256, maxzoom: 17, attribution: 'Esri Topo'
-            },
-            labels: {
-              type: 'raster',
-              tiles: [
-                'https://webst01.is.autonavi.com/appmaptile?style=8&x={x}&y={y}&z={z}',
-                'https://webst02.is.autonavi.com/appmaptile?style=8&x={x}&y={y}&z={z}',
-                'https://webst03.is.autonavi.com/appmaptile?style=8&x={x}&y={y}&z={z}',
-                'https://webst04.is.autonavi.com/appmaptile?style=8&x={x}&y={y}&z={z}'
-              ],
-              tileSize: 256, maxzoom: 18
-            },
-            // 单一 DEM 源且 maxzoom=12（SRTM 30m 原生精度即 z12，请求量立降 16 倍，3D 起伏加载提速 10 倍）
-            dem: {
-              type: 'raster-dem',
-              tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
-              encoding: 'terrarium',
-              tileSize: 256,
-              maxzoom: 12
-            }
-          },
-          layers: [
-            { id: 'layer-gaode', type: 'raster', source: 'gaode' },
-            { id: 'layer-bing', type: 'raster', source: 'bing', layout: { visibility: 'none' } },
-            { id: 'layer-topo', type: 'raster', source: 'topo', layout: { visibility: 'none' } },
-            { id: 'layer-labels', type: 'raster', source: 'labels', paint: { 'raster-opacity': 0.9 } }
-          ],
-          terrain: { source: 'dem', exaggeration: state.exag },
-          sky: {
-            'sky-color': '#1a3048',
-            'sky-horizon-blend': 0.45,
-            'horizon-color': '#8eb2c9',
-            'horizon-fog-blend': 0.55,
-            'fog-color': '#5d7c94',
-            'fog-ground-blend': 0.35
+      el.addEventListener('pointerdown', e => {
+        if (e.pointerType === 'touch' && !e.isPrimary) return;
+        dragging = true; moved = false; lx = e.clientX; ly = e.clientY;
+        state.targetCam = null;
+        el.setPointerCapture && el.setPointerCapture(e.pointerId);
+      });
+      el.addEventListener('pointermove', e => {
+        if (!dragging) return;
+        const dx = e.clientX - lx, dy = e.clientY - ly;
+        if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
+        lx = e.clientX; ly = e.clientY;
+        state.cam.yaw -= dx * 0.008;
+        state.cam.pitch = clamp(state.cam.pitch + dy * 0.006, 0.14, 1.48);
+      });
+      el.addEventListener('pointerup', e => {
+        if (!dragging) return;
+        dragging = false;
+        if (!moved && terrainMesh && camera) {
+          const rect = el.getBoundingClientRect();
+          const ndc = new THREE.Vector2(
+            ((e.clientX - rect.left) / rect.width) * 2 - 1,
+            -((e.clientY - rect.top) / rect.height) * 2 + 1
+          );
+          raycaster.setFromCamera(ndc, camera);
+          const hits = raycaster.intersectObject(terrainMesh);
+          if (hits.length) {
+            const p = hits[0].point;
+            const nx = clamp(p.x / (SIZE * 0.5), -1, 1);
+            const ny = clamp(p.z / (SIZE * 0.5), -1, 1);
+            handleHit(nx, ny);
           }
         }
       });
-
-      map.on('load', () => {
-        // 叠加剖面切线与凹风红扇区
-        map.addSource('overlay-line', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-        map.addLayer({
-          id: 'layer-line', type: 'line', source: 'overlay-line',
-          paint: { 'line-color': '#ffd166', 'line-width': 3.5, 'line-dasharray': [2, 1.5] }
-        });
-        map.addSource('overlay-aofeng', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-        map.addLayer({
-          id: 'layer-aofeng', type: 'fill', source: 'overlay-aofeng',
-          paint: { 'fill-color': '#e55946', 'fill-opacity': 0.35 }
-        });
-        updateCenterElev();
-        updateCompassTransform();
-      });
-
-      map.on('move', () => { updateCompassTransform(); });
-      map.on('moveend', () => { updateCenterElev(); });
-      map.on('idle', () => { updateCenterElev(); });
-      map.on('sourcedata', e => { if (e.sourceId === 'dem' && e.isSourceLoaded) updateCenterElev(); });
-
-      map.on('click', e => {
-        const pt = e.lngLat;
-        const elev = typeof map.queryTerrainElevation === 'function' ? map.queryTerrainElevation(pt, { exaggerated: false }) : null;
-        const elevTxt = elev != null && isFinite(elev) ? `${Math.round(elev)}m` : '--';
-        const ref = state.liji || map.getCenter();
-        const distM = Math.round(haversineM(ref.lat, ref.lng, pt.lat, pt.lng));
-        const br = geoBearing(ref.lat, ref.lng, pt.lat, pt.lng);
-        const sh = degToShan(br);
-
-        // 模式1：剖面点选
-        if (state.pickMode === 'prof1') {
-          state.profStart = pt;
-          state.pickMode = 'prof2';
-          toast(`已定起点（海拔 ${elevTxt}），请点终点…`);
-          return;
+      el.addEventListener('wheel', e => {
+        e.preventDefault();
+        state.targetCam = null;
+        state.cam.dist = clamp(state.cam.dist * (e.deltaY > 0 ? 1.09 : 0.92), 7.5, 44);
+      }, { passive: false });
+      el.addEventListener('touchstart', e => {
+        if (e.touches.length === 2) {
+          dragging = false;
+          pinch = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
         }
-        if (state.pickMode === 'prof2') {
-          state.pickMode = '';
-          runProfile(state.profStart, pt);
-          openDrawer('profile');
-          return;
+      }, { passive: true });
+      el.addEventListener('touchmove', e => {
+        if (e.touches.length === 2 && pinch > 0) {
+          const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+          state.cam.dist = clamp(state.cam.dist * (pinch / d), 7.5, 44);
+          pinch = d;
         }
-
-        // 模式2：理气采点
-        if (['long','lai','qu','feng'].includes(state.pickMode)) {
-          const val = sh.riding || sh.shan;
-          if (state.pickMode === 'long') state.liqi.long = val;
-          else state.liqi[state.pickMode].push({ d: val });
-          const nmMap = { long: '入首龙', lai: '来水', qu: '去水', feng: '砂峰' };
-          toast(`已记${nmMap[state.pickMode]}：${val}（${sh.deg}°）`);
-          state.pickMode = '';
-          document.querySelectorAll('[data-pick]').forEach(b => b.classList.remove('on'));
-          renderLiqi();
-          return;
-        }
-
-        // 默认：点选真山任意处，显示海拔、距离与地盘二十四山方位
-        const tapEl = $('#hud-tap');
-        if (tapEl) {
-          const dStr = distM >= 1000 ? (distM / 1000).toFixed(2) + 'km' : distM + 'm';
-          tapEl.style.display = 'block';
-          tapEl.innerHTML = `点选点：海拔 <b>${elevTxt}</b> · 距立极 <b>${dStr}</b> · <b>${sh.shan}方</b> (${sh.deg}°)` + (sh.riding ? ` <span class="bad">骑线${sh.riding}</span>` : '');
-        }
-      });
+      }, { passive: true });
     }
 
-    function setBaseLayer(base){
-      state.base = base;
-      const quickLabels = { gaode: '高德·秒开', bing: '必应·超清', topo: '地形·等高' };
-      if ($('#btn-src-quick')) $('#btn-src-quick').textContent = quickLabels[base] || '切底图';
-      document.querySelectorAll('[data-base]').forEach(x => x.classList.toggle('on', x.dataset.base === base));
-      if (map) {
-        map.setLayoutProperty('layer-gaode', 'visibility', base === 'gaode' ? 'visible' : 'none');
-        map.setLayoutProperty('layer-bing', 'visibility', base === 'bing' ? 'visible' : 'none');
-        map.setLayoutProperty('layer-topo', 'visibility', base === 'topo' ? 'visible' : 'none');
+    function handleHit(nx, ny){
+      if (state.pickMode === 'prof1') {
+        state.profStart = [nx, ny]; state.pickMode = 'prof2';
+        if ($('#pinfo')) $('#pinfo').textContent = '已定起点，请再点第二个位置切剖面…';
+        return;
       }
+      if (state.pickMode === 'prof2') {
+        state.profilePts = [state.profStart[0], state.profStart[1], nx, ny];
+        state.pickMode = '';
+        updateProfileLine3D(); renderProfile(); openDrawer('profile');
+        return;
+      }
+      if (['long','lai','qu','feng'].includes(state.pickMode)) {
+        const deg = bearingFromXY(state.point[0], state.point[1], nx, ny);
+        const info = degToShan(deg), val = info.riding || info.shan;
+        if (state.pickMode === 'long') state.liqi.long = val;
+        else state.liqi[state.pickMode].push({ d: val });
+        state.pickMode = '';
+        document.querySelectorAll('[data-pick]').forEach(b => b.classList.remove('on'));
+        syncUI(); openDrawer('liqi');
+        return;
+      }
+      state.point = [nx, ny];
+      updatePinAndCompass();
+      syncUI();
     }
 
-    // ===== 事件绑定 =====
     function bindEvents(){
-      renderPlaces();
-      redrawCompass();
-
+      const tabs = $('#model-tabs');
+      if (tabs) {
+        tabs.innerHTML = list.map((m, i) => `<button type="button" class="mtab${i===0?' on':''}" data-mid="${m.id}">${m.name}</button>`).join('');
+      }
       document.body.addEventListener('click', e => {
         const b = e.target.closest('button, i[data-rm]');
         if (!b) return;
-
-        if (b.dataset.drawer) {
+        if (b.dataset.mid) {
+          const m = list.find(x => x.id === b.dataset.mid);
+          if (m) loadModel(m);
+        } else if (b.dataset.drawer) {
           const cur = $('#drawer-' + b.dataset.drawer);
           if (cur && cur.classList.contains('on')) closeDrawers();
           else openDrawer(b.dataset.drawer);
         } else if (b.hasAttribute('data-close')) {
           closeDrawers();
-        } else if (b.dataset.pid) {
-          const p = PLACES.find(x => x.id === b.dataset.pid);
-          if (p) flyToPlace(p);
+        } else if (b.id === 'btn-labels') {
+          state.showLabels = !state.showLabels; syncUI();
         } else if (b.id === 'btn-compass') {
-          state.compassOn = !state.compassOn;
-          b.classList.toggle('on', state.compassOn);
-          $('#compass-wrap').classList.toggle('on', state.compassOn);
-        } else if (b.id === 'btn-3d') {
-          state.is3D = !state.is3D;
-          b.classList.toggle('on', state.is3D);
-          if (map) {
-            map.setTerrain(state.is3D ? { source: 'dem', exaggeration: state.exag } : null);
-            map.easeTo({ pitch: state.is3D ? 60 : 0, duration: 600 });
-          }
-        } else if (b.id === 'btn-north') {
-          if (map) map.easeTo({ bearing: 0, duration: 500 });
-        } else if (b.id === 'btn-gps') {
-          if (!navigator.geolocation) { toast('当前浏览器不支持定位'); return; }
-          toast('正在获取位置…');
-          navigator.geolocation.getCurrentPosition(pos => {
-            const { latitude, longitude } = pos.coords;
-            state.liji = { lng: longitude, lat: latitude };
-            if (map) map.flyTo({ center: [longitude, latitude], zoom: 14.5, pitch: state.is3D ? 60 : 0, duration: 1200 });
-            toast('已定位到当前位置');
-          }, () => toast('未获取到定位权限，可直接搜索地名'));
-        } else if (b.id === 'btn-src-quick') {
-          const order = ['gaode', 'bing', 'topo'];
-          const names = { gaode: '高德·秒开', bing: '必应·超清', topo: '地形·等高' };
-          const next = order[(order.indexOf(state.base) + 1) % order.length];
-          setBaseLayer(next);
-          toast('已切换：' + names[next]);
-        } else if (b.dataset.base) {
-          setBaseLayer(b.dataset.base);
-        } else if (b.id === 'tog-labels') {
-          state.labels = !state.labels;
-          b.classList.toggle('on', state.labels);
-          if (map) map.setLayoutProperty('layer-labels', 'visibility', state.labels ? 'visible' : 'none');
-        } else if (b.id === 'tog-rays') {
-          state.rays = !state.rays;
-          b.classList.toggle('on', state.rays);
-          redrawCompass();
+          state.showCompass = !state.showCompass; updatePinAndCompass(); syncUI();
+        } else if (b.id === 'btn-top') {
+          state.targetCam = { yaw: 0, pitch: 1.44, dist: 24, tx: 0, ty: 1.0, tz: 0 };
+        } else if (b.id === 'btn-iso') {
+          state.targetCam = { yaw: -0.45, pitch: 0.64, dist: 23.5, tx: 0, ty: 1.6, tz: 0 };
+        } else if (b.id === 'btn-eye') {
+          const p = normToWorld(state.point[0], state.point[1], sampleH(state.point[0], state.point[1]));
+          const br = state.bearing * Math.PI / 180;
+          state.targetCam = { yaw: br + Math.PI, pitch: 0.22, dist: 9.5, tx: p.x + Math.sin(br) * 3.5, ty: p.y + 0.8, tz: p.z - Math.cos(br) * 3.5 };
+        } else if (b.id === 'btn-prof-cross') {
+          const [x, y] = state.point;
+          state.profilePts = [clamp(x - 0.55, -0.95, 0.95), y, clamp(x + 0.55, -0.95, 0.95), y];
+          updateProfileLine3D(); renderProfile();
+        } else if (b.id === 'btn-prof-dir') {
+          const [x, y] = state.point, r = state.bearing * Math.PI / 180;
+          state.profilePts = [clamp(x - Math.sin(r) * 0.45, -0.95, 0.95), clamp(y + Math.cos(r) * 0.45, -0.95, 0.95), clamp(x + Math.sin(r) * 0.72, -0.95, 0.95), clamp(y - Math.cos(r) * 0.72, -0.95, 0.95)];
+          updateProfileLine3D(); renderProfile();
         } else if (b.id === 'btn-prof-pick') {
-          state.pickMode = 'prof1';
-          closeDrawers();
-          toast('请在 3D 卫星山脉上点选【起点】…', 3500);
-        } else if (b.id === 'btn-prof-center') {
-          if (!map) return;
-          const c = map.getCenter();
-          const p2 = destPoint(c.lat, c.lng, state.xiangDeg, 2000);
-          runProfile(c, p2);
-        } else if (b.id === 'btn-aofeng') {
-          runAofengScan();
-        } else if (b.id === 'btn-lock-liji') {
-          if (map) { state.liji = map.getCenter(); toast('已锁定当前中心为立极点'); }
-        } else if (b.id === 'btn-liqi-clear') {
-          state.liqi = { long: '', lai: [], qu: [], feng: [] };
-          renderLiqi();
+          state.pickMode = 'prof1'; closeDrawers();
         } else if (b.dataset.pick) {
           state.pickMode = (state.pickMode === b.dataset.pick) ? '' : b.dataset.pick;
           document.querySelectorAll('[data-pick]').forEach(x => x.classList.toggle('on', x.dataset.pick === state.pickMode));
-          if (state.pickMode) { closeDrawers(); toast('请直接在真山上点选该方位…', 3000); }
+          if (state.pickMode) closeDrawers();
+        } else if (b.id === 'btn-lq-clr') {
+          state.liqi = { long: '', lai: [], qu: [], feng: [] }; renderLiqi();
         } else if (b.dataset.rm) {
           const [k, idx] = b.dataset.rm.split(':');
           if (k === 'long') state.liqi.long = '';
@@ -600,71 +687,39 @@
         }
       });
 
+      const slDeg = $('#sl-deg');
+      if (slDeg) slDeg.addEventListener('input', () => { state.bearing = normDeg(+slDeg.value); updatePinAndCompass(); syncUI(); });
       const slExag = $('#sl-exag');
       if (slExag) slExag.addEventListener('input', () => {
-        state.exag = parseFloat(slExag.value);
-        if ($('#val-exag')) $('#val-exag').textContent = state.exag.toFixed(1) + '×';
-        if (map && state.is3D) map.setTerrain({ source: 'dem', exaggeration: state.exag });
+        state.exag = +slExag.value;
+        if ($('#val-exag')) $('#val-exag').textContent = state.exag.toFixed(2) + '×';
+        applyExag();
       });
-      const slAlpha = $('#sl-alpha');
-      if (slAlpha) slAlpha.addEventListener('input', () => {
-        state.alpha = parseFloat(slAlpha.value);
-        if ($('#val-alpha')) $('#val-alpha').textContent = Math.round(state.alpha * 100) + '%';
-        updateCompassTransform();
-      });
-      const slXiang = $('#sl-xiang');
-      if (slXiang) slXiang.addEventListener('input', () => {
-        state.xiangDeg = normDeg(parseFloat(slXiang.value));
-        redrawCompass();
-        renderLiqi();
-      });
-
-      // 搜索地名或经纬度
-      const form = $('#search-form');
-      if (form) form.addEventListener('submit', async e => {
-        e.preventDefault();
-        const q = ($('#search-q').value || '').trim();
-        if (!q) return;
-        // 1. 匹配本地预设名地
-        const hit = PLACES.find(p => p.name.includes(q) || p.sub.includes(q));
-        if (hit) { flyToPlace(hit); return; }
-        // 2. 匹配经纬度输入（如 26.326, 115.545）
-        const m = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,，\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
-        if (m) {
-          let a = parseFloat(m[1]), b = parseFloat(m[2]);
-          const lat = Math.abs(a) <= 90 ? a : b;
-          const lng = Math.abs(a) <= 90 ? b : a;
-          flyToPlace({ name: `${lat.toFixed(4)}°N, ${lng.toFixed(4)}°E`, lng, lat, zoom: 13.5, pitch: 60, bearing: 0 });
-          return;
-        }
-        // 3. 在线地名搜索（OpenStreetMap Nominatim）
-        toast(`正在搜索「${q}」…`);
-        try {
-          const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=zh-CN&q=${encodeURIComponent(q)}`);
-          const arr = await r.json();
-          if (arr && arr[0]) {
-            flyToPlace({ name: arr[0].display_name.split(',')[0], lng: parseFloat(arr[0].lon), lat: parseFloat(arr[0].lat), zoom: 13.5, pitch: 60, bearing: 0 });
-          } else {
-            toast('没搜到这个地名，可加省市名或输入经纬度');
-          }
-        } catch (err) {
-          toast('搜索服务暂不可用，可直接输入经纬度（如 26.326,115.545）');
-        }
+      const slSun = $('#sl-sun');
+      if (slSun) slSun.addEventListener('input', () => {
+        state.sunDeg = +slSun.value;
+        if ($('#val-sun')) $('#val-sun').textContent = state.sunDeg + '°';
+        updateSunPos();
       });
     }
 
     function init(){
+      initThree();
       bindEvents();
-      initMap();
+      const sp = new URLSearchParams(location.search);
+      const qid = sp.get('id');
+      const start = list.find(x => x.id === qid) || list[0];
+      if (start) loadModel(start);
     }
-    return { init, state, PLACES, degToShan, haversineM, geoBearing, destPoint };
+
+    return { init, state, degToShan, bearingFromXY };
   }
 
   if (typeof module !== 'undefined') {
-    module.exports = { PLACES, degToShan, haversineM, geoBearing, destPoint, createApp };
+    module.exports = { degToShan, bearingFromXY, createApp };
   } else {
-    global.ShapanEarth = createApp();
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => global.ShapanEarth.init());
-    else global.ShapanEarth.init();
+    global.Guanshan3D = createApp();
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => global.Guanshan3D.init());
+    else global.Guanshan3D.init();
   }
 })(typeof window !== 'undefined' ? window : globalThis);
