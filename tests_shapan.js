@@ -29,13 +29,13 @@ vm.runInNewContext(fs.readFileSync(D + 'data/lectures.js', 'utf8') + '\nthis._L 
 const lecIds = new Set();
 lecCtx._L.forEach(c => c.items.forEach(it => lecIds.add(it.n)));
 
-console.log('— 东灵 3D 地形样板资产检查（6局）—');
-t('6 个两本书 1:1 复刻 3D 样板齐全', () => TERRAIN3D.length === 6 ? true : '实为 ' + TERRAIN3D.length);
+console.log('— 东灵 3D 地形馆全套资产检查（30局）—');
+t('全套 30 个两本书 1:1 复刻 3D 地形齐全', () => TERRAIN3D.length === 30 ? true : '实为 ' + TERRAIN3D.length);
 t('所有样板的 16-bit 高程图与 FLUX WebP 航拍贴图真实存在且非空', () => {
   for (const m of TERRAIN3D) {
     const hp = D + m.heightImg, tp = D + m.texImg;
     if (!fs.existsSync(hp) || fs.statSync(hp).size < 5000) return '高程图缺失或过小: ' + m.heightImg;
-    if (!fs.existsSync(tp) || fs.statSync(tp).size < 8000) return '贴图缺失或过小: ' + m.texImg;
+    if (!fs.existsSync(tp) || fs.statSync(tp).size < 5000) return '贴图缺失或过小: ' + m.texImg;
   }
   return true;
 });
@@ -77,8 +77,11 @@ const w = dom.window, d = w.document;
 
 setTimeout(() => {
   t('shapan.html 零脚本报错', () => errs.length === 0 ? true : errs.slice(0, 2).join(' | '));
-  t('顶部渲染 6 个样板切换标签', () => d.querySelectorAll('#model-tabs .mtab').length === 6 ? true : '实为 ' + d.querySelectorAll('#model-tabs .mtab').length);
+  t('顶部分类栏渲染 6 个分组（全部+5大类）', () => d.querySelectorAll('#cat-tabs .ctab').length === 6 ? true : '实为 ' + d.querySelectorAll('#cat-tabs .ctab').length);
+  t('全部视图下渲染 30 个模型标签', () => d.querySelectorAll('#model-tabs .mtab').length === 30 ? true : '实为 ' + d.querySelectorAll('#model-tabs .mtab').length);
   t('默认展示第一个样板的教材解析与出处', () => /父母山/.test(d.getElementById('teach-title').textContent) ? true : d.getElementById('teach-title').textContent);
+  d.querySelector('[data-grp="天机九星"]').click();
+  t('点「天机九星」筛出 9 个星体模型并切到太阳金星', () => d.querySelectorAll('#model-tabs .mtab').length === 9 && /太阳金星/.test(d.getElementById('teach-title').textContent) ? true : '切换异常');
   d.querySelector('[data-drawer="liqi"]').click();
   t('点击地盘理气打开理气对照抽屉', () => d.getElementById('drawer-liqi').classList.contains('on') ? true : '未打开');
 

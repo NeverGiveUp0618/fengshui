@@ -124,6 +124,7 @@
     const list = (typeof TERRAIN3D !== 'undefined') ? TERRAIN3D : [];
     const state = {
       cur: null,
+      group: '全部',
       gridN: 256,
       heights: null,
       exag: 1.05,
@@ -656,15 +657,36 @@
       updatePinAndCompass(); syncUI();
     }
 
-    function bindEvents(){
-      const tabs = $('#model-tabs');
-      if (tabs) {
-        tabs.innerHTML = list.map((m, i) => `<button type="button" class="mtab${i===0?' on':''}" data-mid="${m.id}">${m.name}</button>`).join('');
+    function renderTabs(){
+      const groups = ['全部', '龙脉过峡', '天机九星', '窝钳乳突', '水局朝案', '凶穴三势'];
+      const ct = $('#cat-tabs');
+      if (ct) {
+        ct.innerHTML = groups.map(g => {
+          const n = g === '全部' ? list.length : list.filter(x => (x.group || x.cat) === g).length;
+          return `<button type="button" class="ctab${state.group === g ? ' on' : ''}" data-grp="${g}">${g} (${n})</button>`;
+        }).join('');
       }
+      const mt = $('#model-tabs');
+      if (mt) {
+        const sub = state.group === '全部' ? list : list.filter(x => (x.group || x.cat) === state.group);
+        const curId = state.cur ? state.cur.id : '';
+        mt.innerHTML = sub.map(m => `<button type="button" class="mtab${m.id === curId ? ' on' : ''}" data-mid="${m.id}">${m.name}</button>`).join('');
+      }
+    }
+
+    function bindEvents(){
+      renderTabs();
       document.body.addEventListener('click', e => {
         const b = e.target.closest('button, i[data-rm]');
         if (!b) return;
-        if (b.dataset.mid) {
+        if (b.dataset.grp) {
+          state.group = b.dataset.grp;
+          renderTabs();
+          const sub = state.group === '全部' ? list : list.filter(x => (x.group || x.cat) === state.group);
+          if (sub.length && (!state.cur || (state.group !== '全部' && (state.cur.group || state.cur.cat) !== state.group))) {
+            loadModel(sub[0]);
+          }
+        } else if (b.dataset.mid) {
           const m = list.find(x => x.id === b.dataset.mid); if (m) loadModel(m);
         } else if (b.dataset.drawer) {
           const cur = $('#drawer-' + b.dataset.drawer);

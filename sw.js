@@ -1,4 +1,4 @@
-const CACHE='guanshan-v55-dongling3d';
+const CACHE='guanshan-v56-dongling30';
 const ASSETS=['./','./index.html','./zhishi.html','./lianxi.html','./shapan.html','./shapan.js','./lib/three.min.js','./data/kandi.js','./data/terrain3d.js','./data/kq.js','./data/kq_sec.js','./styles.css','./data/textbook.js','./data/lectures.js','./library.js','./knowledge-detail.js','./image-bank.js','./app.js','./manifest.json','./assets/photos/mingtang-levels.jpg','./assets/photos/five-stars-pass.jpg','./assets/photos/luopan-structure.jpg'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS).catch(()=>{})).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
