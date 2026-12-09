@@ -146,7 +146,7 @@
       targetCam: null
     };
 
-    let renderer, scene, camera, sunLight, terrainMesh, skirtGroup, overlayGroup, compassMesh, profLine, pinMesh;
+    let renderer, scene, camera, sunLight, terrainMesh, horizonMesh, overlayGroup, compassMesh, profLine, pinMesh;
 
     function normToWorld(nx, ny, hMeters){
       const m = state.cur;
@@ -182,16 +182,16 @@
 
       scene = new THREE.Scene();
       scene.background = new THREE.Color(0x6d8ea4);
-      scene.fog = new THREE.FogExp2(0x7c9bb0, 0.0115);
-      camera = new THREE.PerspectiveCamera(42, (wrap.clientWidth || 800) / (wrap.clientHeight || 600), 0.2, 220);
+      scene.fog = new THREE.FogExp2(0x7c9bb0, 0.0095);
+      camera = new THREE.PerspectiveCamera(42, (wrap.clientWidth || 800) / (wrap.clientHeight || 600), 0.2, 240);
 
       // 晨雾青灰山岚天穹（写实山岳氛围）
-      const skyGeo = new THREE.SphereGeometry(120, 24, 16);
+      const skyGeo = new THREE.SphereGeometry(145, 24, 16);
       const pos = skyGeo.attributes.position;
       const cols = [];
-      const cTop = new THREE.Color(0x284b6e), cMid = new THREE.Color(0x88aac0), cBot = new THREE.Color(0x1b2832);
+      const cTop = new THREE.Color(0x284b6e), cMid = new THREE.Color(0x88aac0), cBot = new THREE.Color(0x4b6370);
       for (let i = 0; i < pos.count; i++) {
-        const y = pos.getY(i) / 120;
+        const y = pos.getY(i) / 145;
         const c = y >= 0 ? cMid.clone().lerp(cTop, Math.pow(y, 0.65)) : cMid.clone().lerp(cBot, Math.min(1, -y * 2.5));
         cols.push(c.r, c.g, c.b);
       }
@@ -207,6 +207,8 @@
       const fill = new THREE.DirectionalLight(0x8ab4d8, 0.32);
       fill.position.set(16, 10, 18);
       scene.add(fill);
+
+      buildInfiniteHorizon();
 
       overlayGroup = new THREE.Group();
       scene.add(overlayGroup);
@@ -435,45 +437,131 @@
       };
       hImg.src = model.heightImg;
 
-      texLoader.load(model.texImg, tex => {
-        tex.encoding = THREE.sRGBEncoding;
-        tex.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 4;
-        colorTex = tex;
+      const tImg = new Image();
+      tImg.crossOrigin = 'anonymous';
+      tImg.onload = () => {
+        colorTex = makeSeamlessTexture(tImg);
         tReady = true;
         finish();
-      });
+      };
+      tImg.src = model.texImg;
     }
 
-    function rebuildSkirt(){
-      if (!scene || !state.heights || !state.cur) return;
-      if (skirtGroup) {
-        skirtGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
-        scene.remove(skirtGroup);
-      }
-      const N = state.gridN, H = state.heights;
-      skirtGroup = new THREE.Group();
-      const skirtMat = new THREE.MeshStandardMaterial({ color: 0x1e252a, roughness: 0.9, side: THREE.DoubleSide });
-      const baseY = -1.1;
-      const makeWall = (pts) => {
-        const g = new THREE.BufferGeometry();
-        const verts = [];
-        for (let i = 0; i < pts.length - 1; i++) {
-          const a = pts[i], b = pts[i + 1];
-          verts.push(a.x, a.y, a.z, b.x, b.y, b.z, a.x, baseY, a.z);
-          verts.push(b.x, b.y, b.z, b.x, baseY, b.z, a.x, baseY, a.z);
+    // 构建无边界连绵远山群（与中心 24x24 山体边缘零色差无缝融合，自然隐入青岚山雾）
+    function buildInfiniteHorizon(){
+      const geo = new THREE.PlaneBufferGeometry(280, 280, 128, 128);
+      geo.rotateX(-Math.PI / 2);
+      const pos = geo.attributes.position;
+      const cols = new Float32Array(pos.count * 3);
+      // 必须 convertSRGBToLinear()，才能与 sRGBEncoding 的主地形贴图边缘 rgb(50,80,54) 精确像素对齐！
+      const cLow = new THREE.Color(50/255, 80/255, 54/255).convertSRGBToLinear();
+      const cMid = new THREE.Color(68/255, 88/255, 62/255).convertSRGBToLinear();
+      const cHi  = new THREE.Color(92/255, 76/255, 64/255).convertSRGBToLinear();
+      const half = SIZE * 0.5;
+      const tmp = new THREE.Color();
+
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), z = pos.getZ(i);
+        const edgeD = Math.max(Math.abs(x), Math.abs(z)) - (half + 0.8);
+        let y = -0.025;
+        if (edgeD > 0) {
+          const t = clamp(edgeD / 26.0, 0, 1);
+          const blend = t * t * (3 - 2 * t);
+          const n1 = Math.sin(x * 0.052 + 0.7) * Math.cos(z * 0.046 - 0.4);
+          const n2 = Math.sin((x + z) * 0.031 + 1.3) * 0.8 + Math.cos((x - z) * 0.039) * 0.6;
+          const n3 = Math.sin(x * 0.105 - z * 0.088) * 0.38 + Math.cos(x * 0.15 + z * 0.13) * 0.22;
+          const ridge = Math.max(0, 0.48 + n1 * 0.48 + n2 * 0.34 + n3 * 0.24);
+          const farLift = clamp((edgeD - 18) / 85, 0, 1) * 4.5;
+          y = -0.025 + blend * (ridge * 7.2 + farLift);
         }
-        g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-        g.computeVertexNormals();
-        skirtGroup.add(new THREE.Mesh(g, skirtMat));
-      };
-      const row = (gy) => Array.from({length: N}, (_, gx) => normToWorld(-1 + 2 * gx / (N - 1), -1 + 2 * gy / (N - 1), H[gy * N + gx]));
-      const col = (gx) => Array.from({length: N}, (_, gy) => normToWorld(-1 + 2 * gx / (N - 1), -1 + 2 * gy / (N - 1), H[gy * N + gx]));
-      makeWall(row(0)); makeWall(row(N - 1)); makeWall(col(0)); makeWall(col(N - 1));
-      scene.add(skirtGroup);
+        pos.setY(i, y);
+
+        const hNorm = clamp((y + 0.025) / 8.5, 0, 1);
+        if (hNorm < 0.35) tmp.copy(cLow).lerp(cMid, hNorm / 0.35);
+        else tmp.copy(cMid).lerp(cHi, (hNorm - 0.35) / 0.65);
+        cols[i * 3] = tmp.r; cols[i * 3 + 1] = tmp.g; cols[i * 3 + 2] = tmp.b;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      geo.computeVertexNormals();
+
+      const cv = document.createElement('canvas');
+      cv.width = 256; cv.height = 256;
+      const ctx = cv.getContext('2d');
+      const img = ctx.createImageData(256, 256);
+      let s = 1337;
+      for (let i = 0; i < img.data.length; i += 4) {
+        s = (s * 16807) % 2147483647;
+        const v = 244 + ((s & 15) - 8);
+        img.data[i] = v; img.data[i + 1] = v; img.data[i + 2] = v; img.data[i + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+      const grain = new THREE.CanvasTexture(cv);
+      grain.encoding = THREE.sRGBEncoding;
+      grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
+      grain.repeat.set(24, 24);
+
+      const mat = new THREE.MeshStandardMaterial({
+        map: grain, vertexColors: true, roughness: 0.88, metalness: 0.02
+      });
+      horizonMesh = new THREE.Mesh(geo, mat);
+      scene.add(horizonMesh);
     }
+
+    // 给 1024x1024 主山体贴图外缘 11% 做二次曲线柔羽化，与无限远山翠谷色 rgb(50,80,54) 彻底零接缝
+    function makeSeamlessTexture(img){
+      const w = img.width || 1024, h = img.height || 1024;
+      const cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      const ctx = cv.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      const m = Math.round(w * 0.11);
+      const addStops = (g) => {
+        g.addColorStop(0.0, 'rgba(50,80,54,1)');
+        g.addColorStop(0.35, 'rgba(50,80,54,0.72)');
+        g.addColorStop(0.70, 'rgba(50,80,54,0.22)');
+        g.addColorStop(1.0, 'rgba(50,80,54,0)');
+      };
+      let g = ctx.createLinearGradient(0, 0, 0, m); addStops(g);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, m);
+      g = ctx.createLinearGradient(0, h, 0, h - m); addStops(g);
+      ctx.fillStyle = g; ctx.fillRect(0, h - m, w, m);
+      g = ctx.createLinearGradient(0, 0, m, 0); addStops(g);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, m, h);
+      g = ctx.createLinearGradient(w, 0, w - m, 0); addStops(g);
+      ctx.fillStyle = g; ctx.fillRect(w - m, 0, m, h);
+      const tex = new THREE.CanvasTexture(cv);
+      tex.encoding = THREE.sRGBEncoding;
+      tex.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 4;
+      return tex;
+    }
+
+    // 生成外缘 12% 柔羽化 AlphaMap，让主山体边缘完全无接缝融进无限远山
+    function makeEdgeAlphaMap(){
+      const s = 256;
+      const cv = document.createElement('canvas');
+      cv.width = s; cv.height = s;
+      const ctx = cv.getContext('2d');
+      const img = ctx.createImageData(s, s);
+      for (let y = 0; y < s; y++) {
+        const ny = Math.abs((y / (s - 1)) * 2 - 1);
+        for (let x = 0; x < s; x++) {
+          const nx = Math.abs((x / (s - 1)) * 2 - 1);
+          const d = Math.max(nx, ny);
+          const t = clamp((1.0 - d) / 0.14, 0, 1);
+          const a = Math.round((t * t * (3 - 2 * t)) * 255);
+          const idx = (y * s + x) * 4;
+          img.data[idx] = a; img.data[idx + 1] = a; img.data[idx + 2] = a; img.data[idx + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      return new THREE.CanvasTexture(cv);
+    }
+
+    let edgeAlphaTex = null;
 
     function buildTerrainMesh(colorTex){
       if (terrainMesh) { scene.remove(terrainMesh); terrainMesh.geometry.dispose(); terrainMesh.material.dispose(); }
+      if (!edgeAlphaTex) edgeAlphaTex = makeEdgeAlphaMap();
       const N = state.gridN;
       const geo = new THREE.PlaneBufferGeometry(SIZE, SIZE, N - 1, N - 1);
       geo.rotateX(-Math.PI / 2);
@@ -484,12 +572,14 @@
       }
       geo.computeVertexNormals();
       const mat = new THREE.MeshStandardMaterial({
-        map: colorTex, bumpMap: colorTex, bumpScale: 0.14, roughness: 0.86, metalness: 0.04
+        map: colorTex, bumpMap: colorTex, bumpScale: 0.14,
+        alphaMap: edgeAlphaTex, transparent: true,
+        roughness: 0.88, metalness: 0.02
       });
       terrainMesh = new THREE.Mesh(geo, mat);
+      terrainMesh.renderOrder = 2;
       scene.add(terrainMesh);
 
-      rebuildSkirt();
       rebuildOverlays();
       updatePinAndCompass();
       updateProfileLine3D();
@@ -502,7 +592,6 @@
       for (let i = 0; i < pos.count; i++) pos.setY(i, ((H[i] - m.minH) / relief) * RELIEF * state.exag);
       pos.needsUpdate = true;
       terrainMesh.geometry.computeVertexNormals();
-      rebuildSkirt();
       rebuildOverlays();
       updatePinAndCompass();
       updateProfileLine3D();
