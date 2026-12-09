@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#10161c">
-<title>观山 · 写实 3D 地形沙盘</title>
+<title>观山 · 东灵峦头 3D 地形馆（全套90局）</title>
 <style>
 :root{
   --bg:rgba(13,18,24,.84); --card:rgba(17,23,30,.92); --ink:#f3efe6; --ink2:#cbc6bb; --mute:#8e99a4;
@@ -45,7 +45,20 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 .cat-tabs{position:fixed;top:calc(52px + env(safe-area-inset-top));left:10px;right:10px;z-index:19;display:flex;gap:5px;overflow-x:auto;scrollbar-width:none}
 .cat-tabs::-webkit-scrollbar{display:none}
 .ctab{flex:none;border:1px solid rgba(216,184,119,.26);background:rgba(12,17,22,.82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:var(--gold-hi);border-radius:14px;padding:4px 11px;font:600 12px var(--serif);cursor:pointer}
+.ctab.vtab{border-color:rgba(117,200,226,.45);color:#bfe9f7}
+.ctab.vtab.on{background:#3c9ec4;color:#08131a;border-color:#5cc0e6}
 .ctab.on{background:var(--gold);color:#14171a;border-color:var(--gold)}
+.cat-sep{flex:none;width:1px;height:18px;align-self:center;background:rgba(255,255,255,.2);margin:0 2px}
+.nav-step{padding:5px 9px;font-size:14px;line-height:1}
+.search-box{width:100%;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:rgba(8,12,16,.75);color:var(--ink);font:13px var(--sans);outline:none;margin-bottom:8px}
+.search-box:focus{border-color:var(--gold)}
+.cat-sec-h{font:600 12px var(--serif);color:var(--gold);margin:10px 0 5px;padding-bottom:3px;border-bottom:1px solid rgba(216,184,119,.2)}
+.cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:6px}
+.cat-item{text-align:left;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:var(--ink);border-radius:10px;padding:6px 8px;cursor:pointer;display:flex;flex-direction:column;gap:2px}
+.cat-item:hover{border-color:var(--gold)}
+.cat-item.on{border-color:var(--gold);background:var(--gold-soft)}
+.cat-item b{font:600 12.5px var(--serif);color:var(--gold-hi)}
+.cat-item small{font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .model-tabs{position:fixed;top:calc(84px + env(safe-area-inset-top));left:10px;right:10px;z-index:19;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
 .model-tabs::-webkit-scrollbar{display:none}
 .mtab{flex:none;border:1px solid rgba(255,255,255,.16);background:rgba(12,17,22,.78);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:var(--ink2);border-radius:16px;padding:5px 12px;font:600 12px var(--serif);cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.35)}
@@ -115,6 +128,9 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
     <span id="cur-cat"></span>
   </div>
   <div class="top-acts">
+    <button type="button" class="pill nav-step" id="btn-prev" title="上一局">‹</button>
+    <button type="button" class="pill nav-step" id="btn-next" title="下一局">›</button>
+    <button type="button" class="pill" data-drawer="catalog" id="btn-catalog">目录</button>
     <a class="pill" href="./">返回观山</a>
   </div>
 </div>
@@ -132,6 +148,14 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
   <button type="button" class="stool" id="btn-iso">斜<span>斜视</span></button>
   <button type="button" class="stool" id="btn-eye">平<span>平视</span></button>
 </div>
+
+<!-- 抽屉：全书目录与检索 -->
+<section class="drawer" id="drawer-catalog">
+  <div class="dh"><h3 id="cat-drawer-title">东灵两卷 3D 地形全目录</h3><button type="button" class="dx" data-close>×</button></div>
+  <input type="search" class="search-box" id="cat-search" placeholder="搜地形名、章节或页码（如：十六葬、过峡、九变、p45…）">
+  <div class="row" id="cat-vol-chips"></div>
+  <div id="cat-list"></div>
+</section>
 
 <!-- 抽屉：教材讲解 -->
 <section class="drawer on" id="drawer-teach">
@@ -188,6 +212,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 
 <nav class="dock">
   <div class="dock-in">
+    <button type="button" class="dbtn" data-drawer="catalog">全书目录</button>
     <button type="button" class="dbtn on" data-drawer="teach">教材讲解</button>
     <button type="button" class="dbtn" data-drawer="profile">高低切面</button>
     <button type="button" class="dbtn" data-drawer="liqi">地盘理气</button>

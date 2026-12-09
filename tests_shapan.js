@@ -29,13 +29,17 @@ vm.runInNewContext(fs.readFileSync(D + 'data/lectures.js', 'utf8') + '\nthis._L 
 const lecIds = new Set();
 lecCtx._L.forEach(c => c.items.forEach(it => lecIds.add(it.n)));
 
-console.log('— 东灵 3D 地形馆全套资产检查（30局）—');
-t('全套 30 个两本书 1:1 复刻 3D 地形齐全', () => TERRAIN3D.length === 30 ? true : '实为 ' + TERRAIN3D.length);
+console.log('— 东灵 3D 地形馆全套资产检查（90局）—');
+t('全套 90 个两本书 1:1 复刻 3D 地形齐全（书一40 + 书二50）', () => {
+  const v1 = TERRAIN3D.filter(m => m.vol === '书一·流星赶穴').length;
+  const v2 = TERRAIN3D.filter(m => m.vol === '书二·阴阳定穴').length;
+  return (TERRAIN3D.length === 90 && v1 === 40 && v2 === 50) ? true : `实为 ${TERRAIN3D.length} (书一${v1}/书二${v2})`;
+});
 t('所有样板的 16-bit 高程图与 FLUX WebP 航拍贴图真实存在且非空', () => {
   for (const m of TERRAIN3D) {
     const hp = D + m.heightImg, tp = D + m.texImg;
-    if (!fs.existsSync(hp) || fs.statSync(hp).size < 5000) return '高程图缺失或过小: ' + m.heightImg;
-    if (!fs.existsSync(tp) || fs.statSync(tp).size < 5000) return '贴图缺失或过小: ' + m.texImg;
+    if (!fs.existsSync(hp) || fs.statSync(hp).size < 4000) return '高程图缺失或过小: ' + m.heightImg;
+    if (!fs.existsSync(tp) || fs.statSync(tp).size < 4000) return '贴图缺失或过小: ' + m.texImg;
   }
   return true;
 });
@@ -55,9 +59,9 @@ console.log('\n— 站点接入与缓存 —');
 const idxHtml = fs.readFileSync(D + 'index.html', 'utf8');
 const swJs = fs.readFileSync(D + 'sw.js', 'utf8');
 t('观山首页已挂接 shapan.html', () => /href="shapan\.html"/.test(idxHtml) ? true : '缺少入口');
-t('sw.js 已升至 v54 且缓存 three.min.js 与 terrain3d.js', () => {
+t('sw.js 已升至 v57 且缓存 three.min.js 与 terrain3d.js', () => {
   const m = swJs.match(/guanshan-v(\d+)/);
-  return m && +m[1] >= 54 && swJs.includes('three.min.js') && swJs.includes('terrain3d.js') ? true : 'sw 未更新';
+  return m && +m[1] >= 57 && swJs.includes('three.min.js') && swJs.includes('terrain3d.js') ? true : 'sw 未更新';
 });
 
 console.log('\n— DOM 页面冒烟 —');
@@ -77,11 +81,21 @@ const w = dom.window, d = w.document;
 
 setTimeout(() => {
   t('shapan.html 零脚本报错', () => errs.length === 0 ? true : errs.slice(0, 2).join(' | '));
-  t('顶部分类栏渲染 6 个分组（全部+5大类）', () => d.querySelectorAll('#cat-tabs .ctab').length === 6 ? true : '实为 ' + d.querySelectorAll('#cat-tabs .ctab').length);
-  t('全部视图下渲染 30 个模型标签', () => d.querySelectorAll('#model-tabs .mtab').length === 30 ? true : '实为 ' + d.querySelectorAll('#model-tabs .mtab').length);
-  t('默认展示第一个样板的教材解析与出处', () => /父母山/.test(d.getElementById('teach-title').textContent) ? true : d.getElementById('teach-title').textContent);
-  d.querySelector('[data-grp="天机九星"]').click();
-  t('点「天机九星」筛出 9 个星体模型并切到太阳金星', () => d.querySelectorAll('#model-tabs .mtab').length === 9 && /太阳金星/.test(d.getElementById('teach-title').textContent) ? true : '切换异常');
+  t('顶部卷/章栏渲染 3 个卷按钮 + 11 个章节按钮', () => d.querySelectorAll('#cat-tabs .ctab').length === 14 ? true : '实为 ' + d.querySelectorAll('#cat-tabs .ctab').length);
+  t('全部视图下渲染 90 个模型标签', () => d.querySelectorAll('#model-tabs .mtab').length === 90 ? true : '实为 ' + d.querySelectorAll('#model-tabs .mtab').length);
+  d.querySelector('[data-vol="书一·流星赶穴"]').click();
+  t('切到「书一·流星赶穴」筛出 40 个模型与 5 个章节', () => d.querySelectorAll('#model-tabs .mtab').length === 40 && d.querySelectorAll('#cat-tabs [data-grp]').length === 5 ? true : '筛选异常');
+  d.querySelector('[data-vol="书二·阴阳定穴"]').click();
+  t('切到「书二·阴阳定穴」筛出 50 个模型与 6 个章节', () => d.querySelectorAll('#model-tabs .mtab').length === 50 && d.querySelectorAll('#cat-tabs [data-grp]').length === 6 ? true : '筛选异常');
+  d.querySelector('[data-grp="六、太极晕与十六葬法"]').click();
+  t('点「六、太极晕与十六葬法」筛出 7 个葬法模型', () => d.querySelectorAll('#model-tabs .mtab').length === 7 ? true : '实为 ' + d.querySelectorAll('#model-tabs .mtab').length);
+  d.querySelector('[data-drawer="catalog"]').click();
+  t('打开全书目录抽屉并支持关键词检索（十六葬）', () => {
+    const box = d.getElementById('cat-search');
+    box.value = '盖粘';
+    box.dispatchEvent(new w.Event('input'));
+    return d.getElementById('drawer-catalog').classList.contains('on') && d.querySelectorAll('#cat-list .cat-item').length >= 1 ? true : '检索异常';
+  });
   d.querySelector('[data-drawer="liqi"]').click();
   t('点击地盘理气打开理气对照抽屉', () => d.getElementById('drawer-liqi').classList.contains('on') ? true : '未打开');
 

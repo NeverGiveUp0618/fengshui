@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Batch-run all 30 Dongling 3D terrain models on 231 A100 FLUX.1-dev (skipping the 6 already generated),
-with GPU temperature guard (<74C), then download all new heightmaps + WebP textures + data/terrain3d.js.
+Batch-run all 90 Dongling 3D terrain models on 231 A100 FLUX.1-dev (skipping the 30 already generated),
+with GPU temperature guard (<72C), then download all new heightmaps + WebP textures + data/terrain3d.js.
 """
 import json, os, time, paramiko
 
@@ -18,7 +18,7 @@ os.makedirs("/tmp/dl3d/assets/terrain3d", exist_ok=True)
 os.makedirs("/tmp/dl3d/data", exist_ok=True)
 
 PY = "/data/aigc/miniconda3/envs/cosyvoice/bin/python"
-subprocess.run([PY, "/tmp/dl3d/scripts/gen_dongling3d.py", "--skip-existing"], check=True)
+subprocess.run([PY, "/tmp/dl3d/scripts/gen_dongling_full.py", "--skip-existing"], check=True)
 
 PORT = 8188
 for p in (8188, 18188):
@@ -75,7 +75,7 @@ with open("/tmp/dongling3d/jobs.json", "r", encoding="utf-8") as f:
 done_cnt = 0
 for idx, job in enumerate(jobs):
     dest_webp = f"/tmp/dl3d/assets/terrain3d/{job['id']}_tex.webp"
-    if os.path.exists(dest_webp) and os.path.getsize(dest_webp) > 8000:
+    if os.path.exists(dest_webp) and os.path.getsize(dest_webp) > 5000:
         print(f"[{idx+1}/{len(jobs)}] SKIP existing {job['id']}", flush=True)
         continue
     temp = gpu_temp()
@@ -112,30 +112,34 @@ def main():
     c.exec_command("mkdir -p /tmp/dl3d/scripts /tmp/dl3d/assets/terrain3d /tmp/dl3d/data")
     time.sleep(0.3)
     sftp.put(os.path.join(ROOT, "scripts", "gen_dongling3d.py"), "/tmp/dl3d/scripts/gen_dongling3d.py")
+    sftp.put(os.path.join(ROOT, "scripts", "gen_dongling_full.py"), "/tmp/dl3d/scripts/gen_dongling_full.py")
     with sftp.open("/tmp/dl3d/run_all.py", "w") as f:
         f.write(REMOTE_RUNNER)
 
-    print("Running 24 new models on 231 A100 FLUX.1-dev...", flush=True)
-    _, out, err = c.exec_command("/data/aigc/miniconda3/envs/cosyvoice/bin/python /tmp/dl3d/run_all.py", timeout=900)
-    stdout = out.read().decode()
+    print("Running 60 new models on 231 A100 FLUX.1-dev...", flush=True)
+    _, out, err = c.exec_command("/data/aigc/miniconda3/envs/cosyvoice/bin/python /tmp/dl3d/run_all.py", timeout=2400)
+    stdout_lines = []
+    for line in iter(out.readline, ""):
+        print(line, end="", flush=True)
+        stdout_lines.append(line)
+    stdout = "".join(stdout_lines)
     stderr = err.read().decode()
-    print(stdout)
     if stderr:
-        print("STDERR:", stderr)
+        print("STDERR:", stderr, flush=True)
     if "ALL_DONE" not in stdout:
         raise RuntimeError("Remote FLUX batch did not complete")
 
     sftp.get("/tmp/dl3d/data/terrain3d.js", os.path.join(ROOT, "data", "terrain3d.js"))
-    # Read list of all 30 IDs from remote jobs.json
+    # Read list of all 90 IDs from remote jobs.json
     with sftp.open("/tmp/dongling3d/jobs.json", "r") as f:
         jobs = json.loads(f.read().decode("utf-8"))
     for j in jobs:
         mid = j["id"]
         for suf in ("_h.png", "_tex.webp"):
             lpath = os.path.join(OUT_DIR, f"{mid}{suf}")
-            if not os.path.exists(lpath) or os.path.getsize(lpath) < 5000:
+            if not os.path.exists(lpath) or os.path.getsize(lpath) < 4000:
                 sftp.get(f"/tmp/dl3d/assets/terrain3d/{mid}{suf}", lpath)
-                print("Downloaded:", mid + suf, os.path.getsize(lpath), "B")
+                print("Downloaded:", mid + suf, os.path.getsize(lpath), "B", flush=True)
     sftp.close()
     c.close()
 

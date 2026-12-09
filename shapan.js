@@ -124,7 +124,9 @@
     const list = (typeof TERRAIN3D !== 'undefined') ? TERRAIN3D : [];
     const state = {
       cur: null,
+      vol: '全部',
       group: '全部',
+      search: '',
       gridN: 256,
       heights: null,
       exag: 1.05,
@@ -379,6 +381,11 @@
       if ($('#teach-src')) $('#teach-src').textContent = `出处：${model.src}`;
       if ($('#teach-lec')) $('#teach-lec').href = `./#lec=${model.lec}`;
       document.querySelectorAll('.mtab').forEach(b => b.classList.toggle('on', b.dataset.mid === model.id));
+      document.querySelectorAll('.cat-item').forEach(b => b.classList.toggle('on', b.dataset.cid === model.id));
+      const activeMtab = document.querySelector('.mtab.on');
+      if (activeMtab && activeMtab.scrollIntoView) {
+        try { activeMtab.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); } catch(_) {}
+      }
 
       const layer = $('#labels-layer');
       if (layer) {
@@ -572,6 +579,7 @@
     function openDrawer(name){
       document.querySelectorAll('.drawer').forEach(d => d.classList.toggle('on', d.id === 'drawer-' + name));
       document.querySelectorAll('.dbtn').forEach(b => b.classList.toggle('on', b.dataset.drawer === name));
+      if (name === 'catalog') { renderCatalog(); }
       if (name === 'profile') { updateProfileLine3D(); renderProfile(); }
       else { updateProfileLine3D(); }
       if (name === 'liqi') { state.showCompass = true; updatePinAndCompass(); syncUI(); }
@@ -657,37 +665,144 @@
       updatePinAndCompass(); syncUI();
     }
 
+    function getVols(){
+      const s = [];
+      list.forEach(x => { const v = x.vol || ''; if (v && !s.includes(v)) s.push(v); });
+      return s;
+    }
+    function getGroupsForVol(vol){
+      const s = [];
+      list.forEach(x => {
+        if (vol !== '全部' && (x.vol || '') !== vol) return;
+        const g = x.group || x.cat || '';
+        if (g && !s.includes(g)) s.push(g);
+      });
+      return s;
+    }
+    function filteredList(){
+      return list.filter(x => {
+        if (state.vol !== '全部' && (x.vol || '') !== state.vol) return false;
+        if (state.group !== '全部' && (x.group || x.cat || '') !== state.group) return false;
+        return true;
+      });
+    }
+
     function renderTabs(){
-      const groups = ['全部', '龙脉过峡', '天机九星', '窝钳乳突', '水局朝案', '凶穴三势'];
+      if ($('#btn-catalog')) $('#btn-catalog').textContent = `目录 (${list.length})`;
+      const vols = getVols();
+      const groups = getGroupsForVol(state.vol);
+      if (state.group !== '全部' && !groups.includes(state.group)) state.group = '全部';
       const ct = $('#cat-tabs');
       if (ct) {
-        ct.innerHTML = groups.map(g => {
-          const n = g === '全部' ? list.length : list.filter(x => (x.group || x.cat) === g).length;
+        const volHtml = vols.length ? (
+          [`<button type="button" class="ctab vtab${state.vol === '全部' && state.group === '全部' ? ' on' : ''}" data-vol="全部">全套 (${list.length})</button>`]
+          .concat(vols.map(v => {
+            const n = list.filter(x => x.vol === v).length;
+            const short = v.replace(/^书一·/, '书一·').replace(/^书二·/, '书二·');
+            return `<button type="button" class="ctab vtab${state.vol === v ? ' on' : ''}" data-vol="${v}">${short} (${n})</button>`;
+          })).join('') + '<span class="cat-sep"></span>'
+        ) : '';
+        const grpHtml = groups.map(g => {
+          const n = list.filter(x => (state.vol === '全部' || x.vol === state.vol) && (x.group || x.cat) === g).length;
           return `<button type="button" class="ctab${state.group === g ? ' on' : ''}" data-grp="${g}">${g} (${n})</button>`;
         }).join('');
+        ct.innerHTML = volHtml + grpHtml;
       }
       const mt = $('#model-tabs');
       if (mt) {
-        const sub = state.group === '全部' ? list : list.filter(x => (x.group || x.cat) === state.group);
+        const sub = filteredList();
         const curId = state.cur ? state.cur.id : '';
         mt.innerHTML = sub.map(m => `<button type="button" class="mtab${m.id === curId ? ' on' : ''}" data-mid="${m.id}">${m.name}</button>`).join('');
       }
     }
 
+    function renderCatalog(){
+      const title = $('#cat-drawer-title');
+      if (title) title.textContent = `东灵两卷 3D 地形全目录（共 ${list.length} 局）`;
+      const chips = $('#cat-vol-chips');
+      const vols = getVols();
+      if (chips) {
+        chips.innerHTML = ['全部'].concat(vols).map(v => {
+          const n = v === '全部' ? list.length : list.filter(x => x.vol === v).length;
+          return `<button type="button" class="chip${state.vol === v ? ' on' : ''}" data-cvol="${v}">${v} (${n})</button>`;
+        }).join('');
+      }
+      const box = $('#cat-list');
+      if (!box) return;
+      const q = (state.search || '').trim().toLowerCase();
+      const matched = list.filter(m => {
+        if (state.vol !== '全部' && (m.vol || '') !== state.vol) return false;
+        if (!q) return true;
+        const hay = `${m.name} ${m.sub || ''} ${m.group || ''} ${m.vol || ''} ${m.book || ''} ${m.page || ''} ${m.teach || ''}`.toLowerCase();
+        return hay.includes(q);
+      });
+      if (!matched.length) {
+        box.innerHTML = '<div style="color:var(--mute);font-size:12.5px;padding:10px 0">未找到匹配的地形，试试搜“十六葬”“九变”“过峡”或页码如“p45”。</div>';
+        return;
+      }
+      const bySec = new Map();
+      matched.forEach(m => {
+        const key = (m.vol ? m.vol + ' · ' : '') + (m.group || m.cat || '未分类');
+        if (!bySec.has(key)) bySec.set(key, []);
+        bySec.get(key).push(m);
+      });
+      const curId = state.cur ? state.cur.id : '';
+      let html = '';
+      bySec.forEach((items, sec) => {
+        html += `<div class="cat-sec-h">${sec}（${items.length}）</div><div class="cat-grid">` +
+          items.map(m => `<button type="button" class="cat-item${m.id === curId ? ' on' : ''}" data-cid="${m.id}"><b>${m.name}</b><small>${m.page || ''} · ${m.sub || ''}</small></button>`).join('') +
+          '</div>';
+      });
+      box.innerHTML = html;
+    }
+
+    function stepModel(delta){
+      const sub = filteredList();
+      if (!sub.length) return;
+      const idx = sub.findIndex(x => state.cur && x.id === state.cur.id);
+      const nextIdx = idx < 0 ? 0 : (idx + delta + sub.length) % sub.length;
+      loadModel(sub[nextIdx]);
+    }
+
     function bindEvents(){
       renderTabs();
+      const searchEl = $('#cat-search');
+      if (searchEl) searchEl.addEventListener('input', () => { state.search = searchEl.value; renderCatalog(); });
+
       document.body.addEventListener('click', e => {
         const b = e.target.closest('button, i[data-rm]');
         if (!b) return;
-        if (b.dataset.grp) {
-          state.group = b.dataset.grp;
+        if (b.dataset.vol) {
+          state.vol = b.dataset.vol;
+          state.group = '全部';
           renderTabs();
-          const sub = state.group === '全部' ? list : list.filter(x => (x.group || x.cat) === state.group);
-          if (sub.length && (!state.cur || (state.group !== '全部' && (state.cur.group || state.cur.cat) !== state.group))) {
-            loadModel(sub[0]);
-          }
+          const sub = filteredList();
+          if (sub.length && (!state.cur || !sub.some(x => x.id === state.cur.id))) loadModel(sub[0]);
+        } else if (b.dataset.cvol) {
+          state.vol = b.dataset.cvol;
+          state.group = '全部';
+          renderTabs();
+          renderCatalog();
+        } else if (b.dataset.grp) {
+          state.group = (state.group === b.dataset.grp) ? '全部' : b.dataset.grp;
+          renderTabs();
+          const sub = filteredList();
+          if (sub.length && (!state.cur || !sub.some(x => x.id === state.cur.id))) loadModel(sub[0]);
         } else if (b.dataset.mid) {
           const m = list.find(x => x.id === b.dataset.mid); if (m) loadModel(m);
+        } else if (b.dataset.cid) {
+          const m = list.find(x => x.id === b.dataset.cid);
+          if (m) {
+            state.vol = m.vol || '全部';
+            state.group = m.group || m.cat || '全部';
+            renderTabs();
+            loadModel(m);
+            openDrawer('teach');
+          }
+        } else if (b.id === 'btn-prev') {
+          stepModel(-1);
+        } else if (b.id === 'btn-next') {
+          stepModel(1);
         } else if (b.dataset.drawer) {
           const cur = $('#drawer-' + b.dataset.drawer);
           if (cur && cur.classList.contains('on')) closeDrawers(); else openDrawer(b.dataset.drawer);
