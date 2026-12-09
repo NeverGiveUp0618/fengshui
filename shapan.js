@@ -1,10 +1,11 @@
-// 观山 · 写实 3D 地形沙盘引擎（Three.js + A100 FLUX 航拍实景贴图 + 水力侵蚀 16-bit 高程）
+// 观山 · 东灵峦头 3D 地形馆（Three.js + 231 A100 FLUX 书风写实纹理 + 16-bit 水力侵蚀高程）
+// 视觉风格 1:1 还原两本电子书：蓝天白云 + 无边际暖黄大地 + 青绿草山 + 红虚线龙脉 / 黄穴晕 / 蓝水箭头
 (function(global){
   'use strict';
 
   const S24 = (typeof KD_S24 !== 'undefined') ? KD_S24 :
     ['子','癸','丑','艮','寅','甲','卯','乙','辰','巽','巳','丙','午','丁','未','坤','申','庚','酉','辛','戌','乾','亥','壬'];
-  const SIZE = 24; // 3D 世界边长（-12 .. +12）
+  const SIZE = 24;
 
   function clamp(v, a, b){ return v < a ? a : (v > b ? b : v); }
   function normDeg(d){ return ((d % 360) + 360) % 360; }
@@ -27,15 +28,51 @@
     return normDeg(Math.atan2(x2 - x1, -(y2 - y1)) * 180 / Math.PI);
   }
 
-  // 生成透明 24 山罗盘 CanvasTexture（贴到 3D 山体上）
+  // 生成晴朗蓝天白云球面贴图（还原电子书明净天空质感）
+  function makeSkyTexture(){
+    const cv = document.createElement('canvas');
+    cv.width = 1024; cv.height = 512;
+    const ctx = cv.getContext('2d');
+    const g = ctx.createLinearGradient(0, 0, 0, 512);
+    g.addColorStop(0.00, '#2e78c8');
+    g.addColorStop(0.32, '#5ca8e6');
+    g.addColorStop(0.49, '#a6d6f5');
+    g.addColorStop(0.53, '#dcecf5');
+    g.addColorStop(0.56, '#d6ce8e');
+    g.addColorStop(1.00, '#c2b66c');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 1024, 512);
+
+    // 柔和白云团（地平线上方）
+    let seed = 42;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+    for (let i = 0; i < 42; i++) {
+      const cx = rnd() * 1024;
+      const cy = 150 + rnd() * 88;
+      const rx = 40 + rnd() * 95;
+      const ry = 10 + rnd() * 20;
+      const cg = ctx.createRadialGradient(cx, cy, 4, cx, cy, rx);
+      cg.addColorStop(0, 'rgba(255,255,255,0.68)');
+      cg.addColorStop(0.55, 'rgba(255,255,255,0.28)');
+      cg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(1, ry / rx);
+      ctx.fillStyle = cg;
+      ctx.beginPath(); ctx.arc(0, 0, rx, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  // 生成透明 24 山罗盘 CanvasTexture
   function makeCompassTexture(xiangDeg){
     const cv = document.createElement('canvas');
     cv.width = 1024; cv.height = 1024;
     const ctx = cv.getContext('2d');
-    const cx = 512, cy = 512;
-    const R_OUT = 468, R_MID = 382, R_IN = 300;
-
-    // 外环半透明暗金底，中心通透
+    const cx = 512, cy = 512, R_OUT = 468, R_MID = 382, R_IN = 300;
     const g = ctx.createRadialGradient(cx, cy, 240, cx, cy, R_OUT);
     g.addColorStop(0, 'rgba(10,16,22,0)');
     g.addColorStop(0.55, 'rgba(10,16,22,0.52)');
@@ -43,18 +80,16 @@
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(cx, cy, R_OUT, 0, Math.PI * 2); ctx.fill();
 
-    ctx.strokeStyle = 'rgba(240,214,154,0.92)'; ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(240,214,154,0.94)'; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.arc(cx, cy, R_OUT, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = 'rgba(212,177,106,0.65)'; ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(212,177,106,0.68)'; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.arc(cx, cy, R_MID, 0, Math.PI * 2); ctx.stroke();
     ctx.beginPath(); ctx.arc(cx, cy, R_IN, 0, Math.PI * 2); ctx.stroke();
 
-    const xiang = degToShan(xiangDeg);
-    const zuo = degToShan(xiangDeg + 180);
-
+    const xiang = degToShan(xiangDeg), zuo = degToShan(xiangDeg + 180);
     for (let i = 0; i < 24; i++) {
       const ea = (i * 15 - 7.5 - 90) * Math.PI / 180;
-      ctx.strokeStyle = 'rgba(212,177,106,0.45)'; ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(212,177,106,0.48)'; ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(ea) * 90, cy + Math.sin(ea) * 90);
       ctx.lineTo(cx + Math.cos(ea) * R_OUT, cy + Math.sin(ea) * R_OUT);
@@ -64,28 +99,21 @@
       const rTxt = (R_OUT + R_MID) * 0.5;
       const tx = cx + Math.cos(a) * rTxt, ty = cy + Math.sin(a) * rTxt;
       const s = S24[i];
-      ctx.save();
-      ctx.translate(tx, ty);
-      ctx.rotate(i * 15 * Math.PI / 180);
+      ctx.save(); ctx.translate(tx, ty); ctx.rotate(i * 15 * Math.PI / 180);
       ctx.fillStyle = s === xiang.shan ? '#ff7d6b' : (s === zuo.shan ? '#75c8e2' : '#f7edd6');
       ctx.font = '700 38px "Songti SC","Noto Serif SC",serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(s, 0, 0);
       ctx.restore();
     }
-
-    // 坐山→朝向 天心红线
     const xr = (xiangDeg - 90) * Math.PI / 180;
-    ctx.strokeStyle = '#ff6b57'; ctx.lineWidth = 5;
-    ctx.setLineDash([18, 10]);
+    ctx.strokeStyle = '#ff5a45'; ctx.lineWidth = 5; ctx.setLineDash([18, 10]);
     ctx.beginPath();
     ctx.moveTo(cx - Math.cos(xr) * 485, cy - Math.sin(xr) * 485);
     ctx.lineTo(cx + Math.cos(xr) * 485, cy + Math.sin(xr) * 485);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = '#ff6b57';
+    ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#ff5a45';
     ctx.beginPath(); ctx.arc(cx + Math.cos(xr) * 470, cy + Math.sin(xr) * 470, 12, 0, Math.PI * 2); ctx.fill();
-
     const tex = new THREE.CanvasTexture(cv);
     tex.anisotropy = 4;
     return tex;
@@ -97,31 +125,30 @@
     const state = {
       cur: null,
       gridN: 256,
-      heights: null,       // Float32Array (256x256, meters)
-      exag: 1.15,
+      heights: null,
+      exag: 1.05,
       sunDeg: 315,
       showLabels: true,
+      showLines: true,
       showCompass: false,
-      point: [0, 0],       // [-1..1, -1..1]
+      point: [0, 0],
       bearing: 180,
       profilePts: null,
-      pickMode: '',        // '' | 'prof1' | 'prof2' | 'long' | 'lai' | 'qu' | 'feng'
+      pickMode: '',
       profStart: null,
       liqi: { long: '', lai: [], qu: [], feng: [] },
-      // 轨道相机球坐标
-      cam: { yaw: -0.45, pitch: 0.64, dist: 23.5, tx: 0, ty: 1.6, tz: 0 },
+      cam: { yaw: -0.45, pitch: 0.46, dist: 21.5, tx: 0, ty: 1.2, tz: 0 },
       targetCam: null
     };
 
-    let renderer, scene, camera, sunLight, terrainMesh, skirtGroup, waterMesh, compassMesh, profLine, pinMesh;
-    let rafId = 0;
+    let renderer, scene, camera, sunLight, terrainMesh, overlayGroup, compassMesh, profLine, pinMesh;
 
     function normToWorld(nx, ny, hMeters){
       const m = state.cur;
       const wx = nx * (SIZE * 0.5);
       const wz = ny * (SIZE * 0.5);
       const relief = Math.max(1, m.maxH - m.minH);
-      const wy = ((hMeters - m.minH) / relief) * 5.8 * state.exag;
+      const wy = ((hMeters - m.minH) / relief) * 4.6 * state.exag;
       return new THREE.Vector3(wx, wy, wz);
     }
 
@@ -145,55 +172,50 @@
       renderer.setSize(wrap.clientWidth || window.innerWidth, wrap.clientHeight || window.innerHeight);
       renderer.outputEncoding = THREE.sRGBEncoding;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.08;
+      renderer.toneMappingExposure = 1.06;
       wrap.appendChild(renderer.domElement);
 
       scene = new THREE.Scene();
-      scene.background = new THREE.Color(0x6d8ea4);
-      scene.fog = new THREE.FogExp2(0x7c9bb0, 0.0115);
+      scene.fog = new THREE.Fog(0xd8e8f2, 58, 165);
+      camera = new THREE.PerspectiveCamera(40, (wrap.clientWidth || 800) / (wrap.clientHeight || 600), 0.2, 260);
 
-      camera = new THREE.PerspectiveCamera(42, (wrap.clientWidth || 800) / (wrap.clientHeight || 600), 0.2, 220);
-
-      // 晨光天穹（渐变天空球）
-      const skyGeo = new THREE.SphereGeometry(120, 24, 16);
-      const pos = skyGeo.attributes.position;
-      const cols = [];
-      const cTop = new THREE.Color(0x284b6e), cMid = new THREE.Color(0x88aac0), cBot = new THREE.Color(0x1b2832);
-      for (let i = 0; i < pos.count; i++) {
-        const y = pos.getY(i) / 120;
-        const c = y >= 0 ? cMid.clone().lerp(cTop, Math.pow(y, 0.65)) : cMid.clone().lerp(cBot, Math.min(1, -y * 2.5));
-        cols.push(c.r, c.g, c.b);
-      }
-      skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-      const skyMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false });
+      // 晴朗蓝天白云球
+      const skyGeo = new THREE.SphereGeometry(165, 32, 20);
+      const skyMat = new THREE.MeshBasicMaterial({ map: makeSkyTexture(), side: THREE.BackSide, fog: false });
       scene.add(new THREE.Mesh(skyGeo, skyMat));
 
-      // 天光 + 太阳主光 + 柔和背光
-      scene.add(new THREE.HemisphereLight(0xdbeeff, 0x3b4a3e, 0.72));
-      sunLight = new THREE.DirectionalLight(0xfff1d6, 1.35);
+      // 无边际暖黄大地（与地形外缘无缝衔接，彻底消除方块割裂感）
+      const groundGeo = new THREE.CircleGeometry(160, 64);
+      groundGeo.rotateX(-Math.PI / 2);
+      const groundMat = new THREE.MeshStandardMaterial({ color: 0xc4b866, roughness: 0.92, metalness: 0.0 });
+      const ground = new THREE.Mesh(groundGeo, groundMat);
+      ground.position.y = -0.025;
+      scene.add(ground);
+
+      // 明亮自然日光（还原电子书晴日通透质感）
+      scene.add(new THREE.HemisphereLight(0xf0f8ff, 0x8f884c, 0.88));
+      sunLight = new THREE.DirectionalLight(0xfff7e2, 1.15);
       updateSunPos();
       scene.add(sunLight);
-      const fill = new THREE.DirectionalLight(0x8ab4d8, 0.32);
-      fill.position.set(16, 10, 18);
-      scene.add(fill);
 
-      // 选点立极标针
-      const pinGeo = new THREE.CylinderGeometry(0.05, 0.02, 1.1, 10);
-      const pinMat = new THREE.MeshStandardMaterial({ color: 0xf4d27e, roughness: 0.35, metalness: 0.4 });
-      const headGeo = new THREE.SphereGeometry(0.18, 14, 12);
-      const headMat = new THREE.MeshStandardMaterial({ color: 0xd94b38, roughness: 0.3 });
+      overlayGroup = new THREE.Group();
+      scene.add(overlayGroup);
+
+      // 立极小针（仅在移动立极点或开罗盘时可见）
+      const pinGeo = new THREE.CylinderGeometry(0.04, 0.015, 0.9, 10);
+      const pinMat = new THREE.MeshStandardMaterial({ color: 0xffe066, roughness: 0.35 });
+      const headGeo = new THREE.SphereGeometry(0.14, 14, 12);
+      const headMat = new THREE.MeshStandardMaterial({ color: 0xe03c28, roughness: 0.3 });
       pinMesh = new THREE.Group();
-      const stem = new THREE.Mesh(pinGeo, pinMat); stem.position.y = 0.55;
-      const head = new THREE.Mesh(headGeo, headMat); head.position.y = 1.15;
+      const stem = new THREE.Mesh(pinGeo, pinMat); stem.position.y = 0.45;
+      const head = new THREE.Mesh(headGeo, headMat); head.position.y = 0.92;
       pinMesh.add(stem, head);
       scene.add(pinMesh);
 
       window.addEventListener('resize', () => {
         if (!renderer || !camera) return;
         const w = wrap.clientWidth || window.innerWidth, h = wrap.clientHeight || window.innerHeight;
-        camera.aspect = w / h;
-        camera.updateProjectionMatrix();
-        renderer.setSize(w, h);
+        camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h);
       });
 
       bindOrbitControls(wrap);
@@ -203,7 +225,7 @@
     function updateSunPos(){
       if (!sunLight) return;
       const r = state.sunDeg * Math.PI / 180;
-      sunLight.position.set(Math.sin(r) * 26, 22, -Math.cos(r) * 26);
+      sunLight.position.set(Math.sin(r) * 28, 26, -Math.cos(r) * 28);
     }
 
     function updateCamera(){
@@ -228,7 +250,6 @@
       camera.lookAt(c.tx, c.ty, c.tz);
     }
 
-    // 同步 3D 投影地标 DOM
     function updateLabels(){
       const layer = $('#labels-layer');
       if (!layer || !camera || !state.cur) return;
@@ -236,24 +257,20 @@
       if (!state.showLabels) return;
       const w = window.innerWidth, h = window.innerHeight;
       const pins = layer.querySelectorAll('.m-pin');
-      const markers = state.cur.markers || [];
-      pins.forEach((el, i) => {
-        const m = markers[i];
-        if (!m) return;
+      (state.cur.markers || []).forEach((m, i) => {
+        const el = pins[i]; if (!el) return;
         const v = normToWorld(m.x, m.y, sampleH(m.x, m.y));
-        v.y += 0.25;
+        v.y += 0.22;
         v.project(camera);
         if (v.z > 1) { el.style.opacity = '0'; return; }
-        const sx = (v.x * 0.5 + 0.5) * w;
-        const sy = (-v.y * 0.5 + 0.5) * h;
         el.style.opacity = '1';
-        el.style.left = sx.toFixed(1) + 'px';
-        el.style.top = sy.toFixed(1) + 'px';
+        el.style.left = ((v.x * 0.5 + 0.5) * w).toFixed(1) + 'px';
+        el.style.top = ((-v.y * 0.5 + 0.5) * h).toFixed(1) + 'px';
       });
     }
 
     function animate(){
-      rafId = requestAnimationFrame(animate);
+      requestAnimationFrame(animate);
       updateCamera();
       if (renderer && scene && camera) {
         renderer.render(scene, camera);
@@ -261,7 +278,86 @@
       }
     }
 
-    // ===== 加载指定 3D 地形模型（高程 PNG + A100 FLUX 航拍 WebP 贴图）=====
+    // ===== 绘制书本原味 3D 贴地脉线（红虚线龙脊 + 金黄穴点/晕圈 + 青蓝水流箭头）=====
+    function rebuildOverlays(){
+      if (!overlayGroup) return;
+      while (overlayGroup.children.length) {
+        const ch = overlayGroup.children.pop();
+        if (ch.geometry) ch.geometry.dispose();
+        if (ch.material) ch.material.dispose();
+      }
+      if (!state.showLines || !state.cur || !state.heights) return;
+      const m = state.cur;
+
+      // 1. 红色山脊虚线（龙脉 / 龙虎砂 / 仰瓦脊线）
+      (m.ridgeLines || []).forEach(poly => {
+        const dense = [];
+        for (let i = 0; i < poly.length - 1; i++) {
+          const [x1, y1] = poly[i], [x2, y2] = poly[i + 1];
+          const steps = 16;
+          for (let s = 0; s < steps; s++) {
+            const f = s / steps;
+            const nx = x1 + (x2 - x1) * f, ny = y1 + (y2 - y1) * f;
+            const v = normToWorld(nx, ny, sampleH(nx, ny));
+            v.y += 0.11;
+            dense.push(v);
+          }
+        }
+        const last = poly[poly.length - 1];
+        const vl = normToWorld(last[0], last[1], sampleH(last[0], last[1])); vl.y += 0.11;
+        dense.push(vl);
+        const geo = new THREE.BufferGeometry().setFromPoints(dense);
+        const mat = new THREE.LineDashedMaterial({ color: 0xe83324, dashSize: 0.42, gapSize: 0.22 });
+        const line = new THREE.Line(geo, mat);
+        line.computeLineDistances();
+        overlayGroup.add(line);
+      });
+
+      // 2. 金黄穴位光点 + 贴坡穴晕椭圆环
+      (m.xueDots || []).forEach(dot => {
+        const v = normToWorld(dot.x, dot.y, sampleH(dot.x, dot.y));
+        const sp = new THREE.Mesh(
+          new THREE.SphereGeometry(0.24, 16, 12),
+          new THREE.MeshBasicMaterial({ color: 0xffe433 })
+        );
+        sp.position.set(v.x, v.y + 0.14, v.z);
+        overlayGroup.add(sp);
+
+        // 外围金红穴晕贴地椭圆环
+        const r = dot.r || 0.08;
+        const ringPts = [];
+        for (let k = 0; k <= 32; k++) {
+          const a = (k / 32) * Math.PI * 2;
+          const rx = dot.x + Math.cos(a) * r, ry = dot.y + Math.sin(a) * r * 0.78;
+          const rv = normToWorld(rx, ry, sampleH(rx, ry));
+          rv.y += 0.10;
+          ringPts.push(rv);
+        }
+        const rGeo = new THREE.BufferGeometry().setFromPoints(ringPts);
+        overlayGroup.add(new THREE.Line(rGeo, new THREE.LineBasicMaterial({ color: 0xf07a22 })));
+      });
+
+      // 3. 青蓝水流曲线（水来 → 水去，带末端箭头）
+      (m.waterLines || []).forEach(poly => {
+        const curvePts = poly.map(([x, y]) => {
+          const v = normToWorld(x, y, sampleH(x, y));
+          v.y += 0.12;
+          return v;
+        });
+        const curve = new THREE.CatmullRomCurve3(curvePts);
+        const tube = new THREE.TubeGeometry(curve, 48, 0.14, 8, false);
+        const mat = new THREE.MeshBasicMaterial({ color: 0x1eb0f0 });
+        overlayGroup.add(new THREE.Mesh(tube, mat));
+        // 末端箭头圆锥
+        const end = curve.getPoint(1);
+        const tan = curve.getTangent(1).normalize();
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.75, 10), mat);
+        cone.position.copy(end);
+        cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan);
+        overlayGroup.add(cone);
+      });
+    }
+
     function loadModel(model){
       state.cur = model;
       state.point = model.defaultPoint ? model.defaultPoint.slice() : [0, 0];
@@ -269,31 +365,31 @@
       state.profilePts = model.defaultProfile ? model.defaultProfile.slice() : [-0.6, 0, 0.6, 0];
       state.liqi = { long: '', lai: [], qu: [], feng: [] };
       state.pickMode = '';
+      if (model.defaultCam) {
+        state.cam = { ...model.defaultCam, tx: 0, ty: 1.2, tz: 0 };
+        state.targetCam = null;
+      }
 
       if ($('#loading')) $('#loading').classList.add('on');
       if ($('#cur-name')) $('#cur-name').textContent = model.name;
-      if ($('#cur-cat')) $('#cur-cat').textContent = model.cat;
+      if ($('#cur-cat')) $('#cur-cat').textContent = `${model.book} ${model.page}`;
       if ($('#teach-title')) $('#teach-title').textContent = `${model.name} · ${model.sub}`;
       if ($('#teach-p')) $('#teach-p').textContent = model.teach;
-      if ($('#teach-src')) $('#teach-src').textContent = `出处：${model.src} · 海拔 ${Math.round(model.minH)}–${Math.round(model.maxH)}m`;
+      if ($('#teach-src')) $('#teach-src').textContent = `出处：${model.src}`;
       if ($('#teach-lec')) $('#teach-lec').href = `./#lec=${model.lec}`;
       document.querySelectorAll('.mtab').forEach(b => b.classList.toggle('on', b.dataset.mid === model.id));
 
-      // 构建地标 DOM
       const layer = $('#labels-layer');
       if (layer) {
         layer.innerHTML = (model.markers || []).map(m =>
           `<div class="m-pin ${m.kind || ''}"><div class="m-tag">${m.label}</div><div class="m-stem"></div><div class="m-dot"></div></div>`
         ).join('');
       }
-
       if (!scene) { syncUI(); return; }
 
-      // 并行加载 16-bit 高程图与 FLUX 写实航拍贴图
       const hImg = new Image();
       hImg.crossOrigin = 'anonymous';
       const texLoader = new THREE.TextureLoader();
-
       let hReady = false, tReady = false, colorTex = null;
       const finish = () => {
         if (!hReady || !tReady) return;
@@ -306,10 +402,8 @@
       hImg.onload = () => {
         const cv = document.createElement('canvas');
         const N = hImg.width || 256;
-        state.gridN = N;
-        cv.width = N; cv.height = N;
-        const c2 = cv.getContext('2d');
-        c2.drawImage(hImg, 0, 0);
+        state.gridN = N; cv.width = N; cv.height = N;
+        const c2 = cv.getContext('2d'); c2.drawImage(hImg, 0, 0);
         const px = c2.getImageData(0, 0, N, N).data;
         const arr = new Float32Array(N * N);
         const relief = model.maxH - model.minH;
@@ -334,64 +428,22 @@
 
     function buildTerrainMesh(colorTex){
       if (terrainMesh) { scene.remove(terrainMesh); terrainMesh.geometry.dispose(); terrainMesh.material.dispose(); }
-      if (skirtGroup) { scene.remove(skirtGroup); }
-      if (waterMesh) { scene.remove(waterMesh); waterMesh.geometry.dispose(); waterMesh.material.dispose(); }
-
       const N = state.gridN;
       const geo = new THREE.PlaneBufferGeometry(SIZE, SIZE, N - 1, N - 1);
       geo.rotateX(-Math.PI / 2);
       const pos = geo.attributes.position;
-      const m = state.cur;
-      const relief = Math.max(1, m.maxH - m.minH);
-      const H = state.heights;
+      const m = state.cur, relief = Math.max(1, m.maxH - m.minH), H = state.heights;
       for (let i = 0; i < pos.count; i++) {
-        const y = ((H[i] - m.minH) / relief) * 5.8 * state.exag;
-        pos.setY(i, y);
+        pos.setY(i, ((H[i] - m.minH) / relief) * 4.6 * state.exag);
       }
       geo.computeVertexNormals();
-
       const mat = new THREE.MeshStandardMaterial({
-        map: colorTex,
-        bumpMap: colorTex,
-        bumpScale: 0.14,
-        roughness: 0.86,
-        metalness: 0.04
+        map: colorTex, bumpMap: colorTex, bumpScale: 0.08, roughness: 0.90, metalness: 0.02
       });
       terrainMesh = new THREE.Mesh(geo, mat);
       scene.add(terrainMesh);
 
-      // 四周木墨底座围裙（沙盘质感）
-      skirtGroup = new THREE.Group();
-      const skirtMat = new THREE.MeshStandardMaterial({ color: 0x1e252a, roughness: 0.9, side: THREE.DoubleSide });
-      const baseY = -1.1;
-      const makeWall = (pts) => {
-        const g = new THREE.BufferGeometry();
-        const verts = [];
-        for (let i = 0; i < pts.length - 1; i++) {
-          const a = pts[i], b = pts[i + 1];
-          verts.push(a.x, a.y, a.z, b.x, b.y, b.z, a.x, baseY, a.z);
-          verts.push(b.x, b.y, b.z, b.x, baseY, b.z, a.x, baseY, a.z);
-        }
-        g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-        g.computeVertexNormals();
-        skirtGroup.add(new THREE.Mesh(g, skirtMat));
-      };
-      const row = (gy) => Array.from({length: N}, (_, gx) => normToWorld(-1 + 2 * gx / (N - 1), -1 + 2 * gy / (N - 1), H[gy * N + gx]));
-      const col = (gx) => Array.from({length: N}, (_, gy) => normToWorld(-1 + 2 * gx / (N - 1), -1 + 2 * gy / (N - 1), H[gy * N + gx]));
-      makeWall(row(0)); makeWall(row(N - 1)); makeWall(col(0)); makeWall(col(N - 1));
-      scene.add(skirtGroup);
-
-      // 反光半透明水面
-      const waterY = ((m.waterLevel - m.minH) / relief) * 5.8 * state.exag;
-      const wGeo = new THREE.PlaneBufferGeometry(SIZE - 0.04, SIZE - 0.04);
-      wGeo.rotateX(-Math.PI / 2);
-      const wMat = new THREE.MeshPhongMaterial({
-        color: 0x1d5d76, specular: 0x8ccae0, shininess: 90, transparent: true, opacity: 0.42
-      });
-      waterMesh = new THREE.Mesh(wGeo, wMat);
-      waterMesh.position.y = Math.max(0.06, waterY);
-      scene.add(waterMesh);
-
+      rebuildOverlays();
       updatePinAndCompass();
       updateProfileLine3D();
     }
@@ -400,15 +452,10 @@
       if (!terrainMesh || !state.heights || !state.cur) return;
       const pos = terrainMesh.geometry.attributes.position;
       const m = state.cur, relief = Math.max(1, m.maxH - m.minH), H = state.heights;
-      for (let i = 0; i < pos.count; i++) {
-        pos.setY(i, ((H[i] - m.minH) / relief) * 5.8 * state.exag);
-      }
+      for (let i = 0; i < pos.count; i++) pos.setY(i, ((H[i] - m.minH) / relief) * 4.6 * state.exag);
       pos.needsUpdate = true;
       terrainMesh.geometry.computeVertexNormals();
-      if (waterMesh) {
-        const wy = ((m.waterLevel - m.minH) / relief) * 5.8 * state.exag;
-        waterMesh.position.y = Math.max(0.06, wy);
-      }
+      rebuildOverlays();
       updatePinAndCompass();
       updateProfileLine3D();
     }
@@ -416,13 +463,14 @@
     function updatePinAndCompass(){
       if (!state.cur || !state.heights) return;
       const [nx, ny] = state.point;
-      const h = sampleH(nx, ny);
-      const p = normToWorld(nx, ny, h);
-      if (pinMesh) pinMesh.position.copy(p);
-
+      const p = normToWorld(nx, ny, sampleH(nx, ny));
+      if (pinMesh) {
+        pinMesh.position.copy(p);
+        pinMesh.visible = state.showCompass;
+      }
       if (compassMesh) { scene.remove(compassMesh); compassMesh.geometry.dispose(); compassMesh.material.map.dispose(); compassMesh.material.dispose(); compassMesh = null; }
       if (state.showCompass && scene) {
-        const g = new THREE.PlaneBufferGeometry(9.2, 9.2);
+        const g = new THREE.PlaneBufferGeometry(9.4, 9.4);
         g.rotateX(-Math.PI / 2);
         const tex = makeCompassTexture(state.bearing);
         const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide });
@@ -439,14 +487,10 @@
       const [x1, y1, x2, y2] = state.profilePts;
       const pts = [];
       for (let i = 0; i <= 48; i++) {
-        const f = i / 48;
-        const nx = x1 + (x2 - x1) * f, ny = y1 + (y2 - y1) * f;
-        const v = normToWorld(nx, ny, sampleH(nx, ny));
-        v.y += 0.16;
-        pts.push(v);
+        const f = i / 48, nx = x1 + (x2 - x1) * f, ny = y1 + (y2 - y1) * f;
+        const v = normToWorld(nx, ny, sampleH(nx, ny)); v.y += 0.16; pts.push(v);
       }
-      const g = new THREE.BufferGeometry().setFromPoints(pts);
-      profLine = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffd166 }));
+      profLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xffe033 }));
       scene.add(profLine);
     }
 
@@ -455,57 +499,44 @@
       if (!cv || !state.profilePts || !state.heights || !state.cur) return;
       const ctx = cv.getContext('2d');
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const W = Math.max(260, Math.round(cv.getBoundingClientRect().width || 380));
-      const H = 132;
+      const W = Math.max(260, Math.round(cv.getBoundingClientRect().width || 380)), H = 132;
       cv.width = W * dpr; cv.height = H * dpr;
       ctx.save(); ctx.scale(dpr, dpr);
       ctx.fillStyle = '#0c1116'; ctx.fillRect(0, 0, W, H);
-
-      const [x1, y1, x2, y2] = state.profilePts;
-      const samples = 64, hs = [];
-      for (let i = 0; i <= samples; i++) {
-        const f = i / samples;
-        hs.push(sampleH(x1 + (x2 - x1) * f, y1 + (y2 - y1) * f));
-      }
+      const [x1, y1, x2, y2] = state.profilePts, samples = 64, hs = [];
+      for (let i = 0; i <= samples; i++) hs.push(sampleH(x1 + (x2 - x1) * (i / samples), y1 + (y2 - y1) * (i / samples)));
       const mn = Math.min(...hs), mx = Math.max(...hs), span = Math.max(5, mx - mn);
       const padL = 38, padR = 12, padT = 16, padB = 22, cw = W - padL - padR, ch = H - padT - padB;
-
-      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-      ctx.fillStyle = '#8e99a4'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.fillStyle = '#8e99a4'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
       for (let g = 0; g <= 2; g++) {
         const y = padT + ch * (g / 2);
         ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
         ctx.fillText(Math.round(mx - span * (g / 2)) + 'm', padL - 5, y);
       }
-      ctx.beginPath();
-      ctx.moveTo(padL, padT + ch);
+      ctx.beginPath(); ctx.moveTo(padL, padT + ch);
       hs.forEach((h, i) => ctx.lineTo(padL + (i / samples) * cw, padT + (1 - (h - mn) / span) * ch));
       ctx.lineTo(padL + cw, padT + ch); ctx.closePath();
       const grad = ctx.createLinearGradient(0, padT, 0, padT + ch);
-      grad.addColorStop(0, 'rgba(212,177,106,0.48)'); grad.addColorStop(1, 'rgba(72,126,104,0.10)');
+      grad.addColorStop(0, 'rgba(116,178,72,0.55)'); grad.addColorStop(1, 'rgba(72,126,64,0.10)');
       ctx.fillStyle = grad; ctx.fill();
-      ctx.strokeStyle = '#f4dfad'; ctx.lineWidth = 2;
+      ctx.strokeStyle = '#d4ef8c'; ctx.lineWidth = 2;
       ctx.beginPath();
       hs.forEach((h, i) => {
         const x = padL + (i / samples) * cw, y = padT + (1 - (h - mn) / span) * ch;
         if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       });
       ctx.stroke();
-
       const distM = Math.round(Math.hypot(x2 - x1, y2 - y1) * (state.cur.spanM * 0.5));
       const dh = Math.round(hs[samples] - hs[0]);
       const mid = hs[samples >> 1], lmid = (hs[0] + hs[samples]) * 0.5;
-      const shape = mid > lmid + span * 0.12 ? '中段微凸（落脉 / 起泡）' :
-                    mid < lmid - span * 0.12 ? '中段下凹（凹沟 / 堂洼）' : '中段平缓';
-      if ($('#pinfo')) {
-        $('#pinfo').innerHTML = `距离 <b>${distM}m</b> · 高差 <b>${dh>=0?'+':''}${dh}m</b> · 形态：<b>${shape}</b>`;
-      }
+      const shape = mid > lmid + span * 0.12 ? '中段微凸（落脉 / 乳突）' :
+                    mid < lmid - span * 0.12 ? '中段下凹（仰瓦 / 凹沟）' : '中段平缓';
+      if ($('#pinfo')) $('#pinfo').innerHTML = `距离 <b>${distM}m</b> · 高差 <b>${dh>=0?'+':''}${dh}m</b> · 形态：<b>${shape}</b>`;
       ctx.restore();
     }
 
     function renderLiqi(){
-      const xiang = degToShan(state.bearing);
-      const zuo = degToShan(state.bearing + 180);
+      const xiang = degToShan(state.bearing), zuo = degToShan(state.bearing + 180);
       if ($('#val-zx')) $('#val-zx').textContent = `${zuo.shan}山${xiang.shan}向 (${xiang.deg}°)`;
       const tags = $('#lq-tags');
       if (tags) {
@@ -532,6 +563,7 @@
       const xiang = degToShan(state.bearing), zuo = degToShan(state.bearing + 180);
       if ($('#hud-read')) $('#hud-read').innerHTML = `立极海拔 <b>${h}m</b> · <b>${zuo.shan}山${xiang.shan}向</b>`;
       if ($('#btn-labels')) $('#btn-labels').classList.toggle('on', state.showLabels);
+      if ($('#btn-lines')) $('#btn-lines').classList.toggle('on', state.showLines);
       if ($('#btn-compass')) $('#btn-compass').classList.toggle('on', state.showCompass);
       renderLiqi();
     }
@@ -549,11 +581,9 @@
       updateProfileLine3D();
     }
 
-    // ===== 轨道旋转 / 缩放 / 3D 射线点选 =====
     function bindOrbitControls(el){
       let dragging = false, moved = false, lx = 0, ly = 0, pinch = 0;
       const raycaster = new THREE.Raycaster();
-
       el.addEventListener('pointerdown', e => {
         if (e.pointerType === 'touch' && !e.isPrimary) return;
         dragging = true; moved = false; lx = e.clientX; ly = e.clientY;
@@ -566,7 +596,7 @@
         if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
         lx = e.clientX; ly = e.clientY;
         state.cam.yaw -= dx * 0.008;
-        state.cam.pitch = clamp(state.cam.pitch + dy * 0.006, 0.14, 1.48);
+        state.cam.pitch = clamp(state.cam.pitch + dy * 0.006, 0.12, 1.48);
       });
       el.addEventListener('pointerup', e => {
         if (!dragging) return;
@@ -581,15 +611,12 @@
           const hits = raycaster.intersectObject(terrainMesh);
           if (hits.length) {
             const p = hits[0].point;
-            const nx = clamp(p.x / (SIZE * 0.5), -1, 1);
-            const ny = clamp(p.z / (SIZE * 0.5), -1, 1);
-            handleHit(nx, ny);
+            handleHit(clamp(p.x / (SIZE * 0.5), -1, 1), clamp(p.z / (SIZE * 0.5), -1, 1));
           }
         }
       });
       el.addEventListener('wheel', e => {
-        e.preventDefault();
-        state.targetCam = null;
+        e.preventDefault(); state.targetCam = null;
         state.cam.dist = clamp(state.cam.dist * (e.deltaY > 0 ? 1.09 : 0.92), 7.5, 44);
       }, { passive: false });
       el.addEventListener('touchstart', e => {
@@ -601,8 +628,7 @@
       el.addEventListener('touchmove', e => {
         if (e.touches.length === 2 && pinch > 0) {
           const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-          state.cam.dist = clamp(state.cam.dist * (pinch / d), 7.5, 44);
-          pinch = d;
+          state.cam.dist = clamp(state.cam.dist * (pinch / d), 7.5, 44); pinch = d;
         }
       }, { passive: true });
     }
@@ -614,10 +640,8 @@
         return;
       }
       if (state.pickMode === 'prof2') {
-        state.profilePts = [state.profStart[0], state.profStart[1], nx, ny];
-        state.pickMode = '';
-        updateProfileLine3D(); renderProfile(); openDrawer('profile');
-        return;
+        state.profilePts = [state.profStart[0], state.profStart[1], nx, ny]; state.pickMode = '';
+        updateProfileLine3D(); renderProfile(); openDrawer('profile'); return;
       }
       if (['long','lai','qu','feng'].includes(state.pickMode)) {
         const deg = bearingFromXY(state.point[0], state.point[1], nx, ny);
@@ -626,12 +650,10 @@
         else state.liqi[state.pickMode].push({ d: val });
         state.pickMode = '';
         document.querySelectorAll('[data-pick]').forEach(b => b.classList.remove('on'));
-        syncUI(); openDrawer('liqi');
-        return;
+        syncUI(); openDrawer('liqi'); return;
       }
       state.point = [nx, ny];
-      updatePinAndCompass();
-      syncUI();
+      updatePinAndCompass(); syncUI();
     }
 
     function bindEvents(){
@@ -643,33 +665,34 @@
         const b = e.target.closest('button, i[data-rm]');
         if (!b) return;
         if (b.dataset.mid) {
-          const m = list.find(x => x.id === b.dataset.mid);
-          if (m) loadModel(m);
+          const m = list.find(x => x.id === b.dataset.mid); if (m) loadModel(m);
         } else if (b.dataset.drawer) {
           const cur = $('#drawer-' + b.dataset.drawer);
-          if (cur && cur.classList.contains('on')) closeDrawers();
-          else openDrawer(b.dataset.drawer);
+          if (cur && cur.classList.contains('on')) closeDrawers(); else openDrawer(b.dataset.drawer);
         } else if (b.hasAttribute('data-close')) {
           closeDrawers();
         } else if (b.id === 'btn-labels') {
           state.showLabels = !state.showLabels; syncUI();
+        } else if (b.id === 'btn-lines') {
+          state.showLines = !state.showLines; rebuildOverlays(); syncUI();
         } else if (b.id === 'btn-compass') {
           state.showCompass = !state.showCompass; updatePinAndCompass(); syncUI();
         } else if (b.id === 'btn-top') {
-          state.targetCam = { yaw: 0, pitch: 1.44, dist: 24, tx: 0, ty: 1.0, tz: 0 };
+          state.targetCam = { yaw: 0, pitch: 1.44, dist: 24, tx: 0, ty: 0.8, tz: 0 };
         } else if (b.id === 'btn-iso') {
-          state.targetCam = { yaw: -0.45, pitch: 0.64, dist: 23.5, tx: 0, ty: 1.6, tz: 0 };
+          const dc = (state.cur && state.cur.defaultCam) || { yaw: -0.45, pitch: 0.46, dist: 21.5 };
+          state.targetCam = { ...dc, tx: 0, ty: 1.2, tz: 0 };
         } else if (b.id === 'btn-eye') {
           const p = normToWorld(state.point[0], state.point[1], sampleH(state.point[0], state.point[1]));
           const br = state.bearing * Math.PI / 180;
-          state.targetCam = { yaw: br + Math.PI, pitch: 0.22, dist: 9.5, tx: p.x + Math.sin(br) * 3.5, ty: p.y + 0.8, tz: p.z - Math.cos(br) * 3.5 };
+          state.targetCam = { yaw: br + Math.PI, pitch: 0.18, dist: 9.5, tx: p.x + Math.sin(br) * 3.5, ty: p.y + 0.7, tz: p.z - Math.cos(br) * 3.5 };
         } else if (b.id === 'btn-prof-cross') {
           const [x, y] = state.point;
-          state.profilePts = [clamp(x - 0.55, -0.95, 0.95), y, clamp(x + 0.55, -0.95, 0.95), y];
+          state.profilePts = [clamp(x - 0.58, -0.95, 0.95), y, clamp(x + 0.58, -0.95, 0.95), y];
           updateProfileLine3D(); renderProfile();
         } else if (b.id === 'btn-prof-dir') {
           const [x, y] = state.point, r = state.bearing * Math.PI / 180;
-          state.profilePts = [clamp(x - Math.sin(r) * 0.45, -0.95, 0.95), clamp(y + Math.cos(r) * 0.45, -0.95, 0.95), clamp(x + Math.sin(r) * 0.72, -0.95, 0.95), clamp(y - Math.cos(r) * 0.72, -0.95, 0.95)];
+          state.profilePts = [clamp(x - Math.sin(r) * 0.48, -0.95, 0.95), clamp(y + Math.cos(r) * 0.48, -0.95, 0.95), clamp(x + Math.sin(r) * 0.72, -0.95, 0.95), clamp(y - Math.cos(r) * 0.72, -0.95, 0.95)];
           updateProfileLine3D(); renderProfile();
         } else if (b.id === 'btn-prof-pick') {
           state.pickMode = 'prof1'; closeDrawers();
@@ -681,8 +704,7 @@
           state.liqi = { long: '', lai: [], qu: [], feng: [] }; renderLiqi();
         } else if (b.dataset.rm) {
           const [k, idx] = b.dataset.rm.split(':');
-          if (k === 'long') state.liqi.long = '';
-          else if (state.liqi[k]) state.liqi[k].splice(+idx, 1);
+          if (k === 'long') state.liqi.long = ''; else if (state.liqi[k]) state.liqi[k].splice(+idx, 1);
           renderLiqi();
         }
       });
