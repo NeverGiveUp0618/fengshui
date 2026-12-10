@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<script async src="https://nevergiveup0618.github.io/all-project/guard.js?reload=1"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14181b">
+<title>东灵天星峦头 · 两卷原版精排教材</title>
+<style>
+:root{
+  --bg:#13171a; --card:#1b2024; --ink:#eae4d9; --ink2:#c5beb2; --mute:#848f99;
+  --line:rgba(212,177,106,.22); --gold:#d4b16a; --gold-soft:rgba(212,177,106,.14);
+  --ok:#6ec492; --verse-bg:rgba(212,177,106,.07);
+  --serif:"Songti SC","STSong","Source Han Serif SC","Noto Serif SC",serif;
+  --sans:"PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
+  --fs:16px;
+}
+body.paper{
+  --bg:#f4efe4; --card:#fbf8f1; --ink:#26211c; --ink2:#4a4239; --mute:#7c7265;
+  --line:rgba(148,116,66,.26); --gold:#8c6830; --gold-soft:rgba(140,104,48,.11);
+  --ok:#2e7d52; --verse-bg:rgba(140,104,48,.07);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font:400 var(--fs)/1.85 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--gold);text-decoration:none}
+
+/* 顶栏 */
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:8px;padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top));background:color-mix(in srgb, var(--bg) 92%, transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:8px;min-width:0}
+.seal{flex:none;width:26px;height:26px;border-radius:50%;background:#963c2e;color:#fff;display:grid;place-items:center;font:700 13px var(--serif)}
+.brand b{font:600 15px var(--serif);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top-r{margin-left:auto;display:flex;gap:6px;flex:none}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--ink2);border-radius:16px;padding:5px 11px;font:600 12.5px var(--sans);cursor:pointer;white-space:nowrap}
+.btn.on{border-color:var(--gold);background:var(--gold-soft);color:var(--gold)}
+
+/* 主容器 */
+.wrap{max-width:780px;margin:0 auto;padding:14px 16px 84px}
+
+/* 两卷切换 + 搜索 */
+.vol-bar{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.vtab{border:1px solid var(--line);background:var(--card);color:var(--ink2);border-radius:12px;padding:10px 12px;cursor:pointer;text-align:left;transition:border-color .15s}
+.vtab.on{border-color:var(--gold);background:var(--gold-soft)}
+.vtab b{display:block;font:600 14.5px var(--serif);color:var(--ink)}
+.vtab.on b{color:var(--gold)}
+.vtab small{display:block;font-size:11.5px;color:var(--mute);margin-top:2px}
+
+.search-row{display:flex;gap:8px;margin-bottom:12px}
+.search-in{flex:1;padding:9px 13px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:14px var(--sans);outline:none}
+.search-in:focus{border-color:var(--gold)}
+
+/* 章节目录卡 */
+.toc-list{display:flex;flex-direction:column;gap:8px}
+.toc-card{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:12px 14px;cursor:pointer;text-align:left}
+.toc-card:hover{border-color:var(--gold)}
+.toc-l{min-width:0}
+.toc-l b{display:block;font:600 15px var(--serif);color:var(--ink)}
+.toc-l small{display:block;font-size:12px;color:var(--mute);margin-top:2px}
+.toc-r{flex:none;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mute)}
+.tag-3d{padding:2px 7px;border-radius:10px;background:rgba(110,196,146,.14);border:1px solid rgba(110,196,146,.35);color:var(--ok);font-size:11px;font-weight:600}
+.tag-done{color:var(--ok);font-weight:700}
+
+/* 阅读正文区 */
+.reader{display:none}
+.reader.on{display:block}
+.toc-view.hide{display:none}
+.rd-head{margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.rd-kicker{font-size:12px;color:var(--gold);letter-spacing:.04em;margin:0 0 4px}
+.rd-head h1{margin:0;font:600 22px/1.4 var(--serif);color:var(--ink)}
+.rd-meta{font-size:12.5px;color:var(--mute);margin-top:6px;display:flex;gap:12px;flex-wrap:wrap}
+
+/* 精排版块 */
+.rd-body h2{margin:24px 0 10px;font:600 17.5px/1.45 var(--serif);color:var(--gold);padding-left:10px;border-left:3px solid var(--gold)}
+.rd-body p{margin:0 0 13px;color:var(--ink);text-align:justify}
+.rd-verse{margin:14px 0;padding:11px 15px;border-left:3px solid var(--gold);background:var(--verse-bg);border-radius:0 8px 8px 0;font:500 calc(var(--fs) * 0.98)/1.9 var(--serif);color:var(--ink)}
+.rd-verse span{display:block}
+.rd-pg{display:inline-flex;align-items:center;gap:6px;margin:18px 0 8px;padding:2px 9px;border-radius:10px;background:var(--gold-soft);color:var(--gold);font:600 11.5px var(--sans);letter-spacing:.03em;scroll-margin-top:68px}
+.rd-pg.hi{background:var(--gold);color:#14171a}
+
+/* 嵌入本节对应的 3D 地形卡 */
+.rd-3d{margin:16px 0;padding:12px 14px;border:1px solid rgba(110,196,146,.35);background:rgba(110,196,146,.07);border-radius:12px}
+.rd-3d-h{font:600 12.5px var(--sans);color:var(--ok);margin-bottom:8px}
+.rd-3d-grid{display:flex;flex-wrap:wrap;gap:7px}
+.rd-3d-a{display:inline-flex;align-items:center;gap:4px;padding:5px 11px;border-radius:16px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 12.5px var(--serif)}
+.rd-3d-a:hover{border-color:var(--gold);color:var(--gold)}
+
+/* 文末翻章与打卡 */
+.rd-foot{margin-top:26px;padding-top:16px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
+.rd-done{align-self:flex-start;border:1px solid var(--line);background:var(--card);color:var(--ink2);border-radius:18px;padding:7px 16px;font:600 13.5px var(--sans);cursor:pointer}
+.rd-done.on{border-color:var(--ok);background:rgba(110,196,146,.16);color:var(--ok)}
+.rd-nav{display:flex;justify-content:space-between;gap:10px}
+.rd-nav button{flex:1;max-width:48%;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:10px 12px;font:600 13px var(--serif);cursor:pointer;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rd-nav button.next{text-align:right}
+.rd-nav button:hover{border-color:var(--gold)}
+
+/* 命中检索结果 */
+.hit-card{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:11px 13px;margin-bottom:8px;cursor:pointer}
+.hit-card:hover{border-color:var(--gold)}
+.hit-card b{font:600 14px var(--serif);color:var(--gold)}
+.hit-card p{margin:4px 0 0;font-size:13px;color:var(--ink2);line-height:1.6}
+.hit-card mark{background:rgba(212,177,106,.35);color:var(--ink);border-radius:2px;padding:0 2px}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="seal">书</span>
+    <b id="top-title">东灵峦头 · 原版精排教材</b>
+  </div>
+  <div class="top-r">
+    <button type="button" class="btn" id="btn-toc" style="display:none">目录</button>
+    <button type="button" class="btn" id="btn-font" title="调节字号">Aa</button>
+    <button type="button" class="btn" id="btn-theme" title="深色/宣纸切换">宣纸</button>
+    <a class="btn" href="shapan.html">3D馆</a>
+    <a class="btn" href="./">观山</a>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="toc-view" id="toc-view">
+    <div class="vol-bar" id="vol-bar"></div>
+    <div class="search-row">
+      <input type="search" class="search-in" id="q" placeholder="全文检索两本教材（如：十六葬法、过峡、胎息、太阳弓脚、仰瓦…）">
+    </div>
+    <div id="toc-box"></div>
+  </section>
+
+  <article class="reader" id="reader">
+    <div class="rd-head">
+      <p class="rd-kicker" id="rd-kicker"></p>
+      <h1 id="rd-title"></h1>
+      <div class="rd-meta" id="rd-meta"></div>
+    </div>
+    <div class="rd-body" id="rd-body"></div>
+    <div class="rd-foot">
+      <button type="button" class="rd-done" id="rd-done">标记本章已读完</button>
+      <div class="rd-nav" id="rd-nav"></div>
+    </div>
+  </article>
+</main>
+
+<script src="data/terrain3d.js"></script>
+<script src="data/dongling_books.js"></script>
+<script>
+(function(){
+  'use strict';
+  const $ = s => document.querySelector(s);
+  const BOOKS = (typeof DONGLING_BOOKS !== 'undefined') ? DONGLING_BOOKS : [];
+  const T3D = (typeof TERRAIN3D !== 'undefined') ? TERRAIN3D : [];
+  const READ_KEY = 'guanshan_dlbook_read_v1';
+  const PREF_KEY = 'guanshan_dlbook_pref_v1';
+
+  let readMap = {};
+  try { readMap = JSON.parse(localStorage.getItem(READ_KEY) || '{}'); } catch(_) {}
+  let pref = { paper: false, fs: 16 };
+  try { pref = Object.assign(pref, JSON.parse(localStorage.getItem(PREF_KEY) || '{}')); } catch(_) {}
+
+  function applyPref(){
+    document.body.classList.toggle('paper', !!pref.paper);
+    document.documentElement.style.setProperty('--fs', pref.fs + 'px');
+    $('#btn-theme').textContent = pref.paper ? '暗色' : '宣纸';
+    try { localStorage.setItem(PREF_KEY, JSON.stringify(pref)); } catch(_) {}
+  }
+
+  let curBookIdx = 0;
+  let curChIdx = -1;
+
+  function modelsForChapter(volName, pStart, pEnd){
+    return T3D.filter(m => {
+      if (m.vol !== volName) return false;
+      const ms = (m.page || '').match(/\d+/g);
+      if (!ms) return false;
+      const p = +ms[0];
+      return p >= pStart && p <= pEnd;
+    });
+  }
+
+  function renderVolBar(){
+    $('#vol-bar').innerHTML = BOOKS.map((b, i) => {
+      const done = b.chapters.filter(c => readMap[c.id]).length;
+      return `<button type="button" class="vtab${i === curBookIdx ? ' on' : ''}" data-bi="${i}"><b>${b.short}</b><small>${b.pages}页 · ${b.chapters.length}章 · 已读 ${done}/${b.chapters.length}</small></button>`;
+    }).join('');
+  }
+
+  function renderToc(){
+    const q = ($('#q').value || '').trim();
+    const box = $('#toc-box');
+    if (q) {
+      const ql = q.toLowerCase();
+      const hits = [];
+      BOOKS.forEach((b, bi) => {
+        b.chapters.forEach((ch, ci) => {
+          for (const pg of ch.pages) {
+            const full = pg.blocks.map(x => x.v).join(' ');
+            const idx = full.toLowerCase().indexOf(ql);
+            if (idx >= 0) {
+              const s = Math.max(0, idx - 26), e = Math.min(full.length, idx + q.length + 54);
+              const snip = full.slice(s, e).replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
+              hits.push({ bi, ci, p: pg.p, title: `${b.short} · ${ch.title}（p.${pg.p}）`, snip });
+              if (hits.length >= 40) break;
+            }
+          }
+        });
+      });
+      box.innerHTML = hits.length ? hits.map(h =>
+        `<div class="hit-card" data-open="${h.bi}:${h.ci}:${h.p}"><b>${h.title}</b><p>…${h.snip}…</p></div>`
+      ).join('') : '<p style="color:var(--mute);text-align:center;padding:24px 0">未搜到相关原文，换个关键词试试。</p>';
+      return;
+    }
+    const book = BOOKS[curBookIdx];
+    if (!book) return;
+    box.innerHTML = '<div class="toc-list">' + book.chapters.map((ch, ci) => {
+      const ms = modelsForChapter(book.vol, ch.pStart, ch.pEnd);
+      const isDone = !!readMap[ch.id];
+      return `<button type="button" class="toc-card" data-open="${curBookIdx}:${ci}:0">
+        <div class="toc-l"><b>${ch.title}</b><small>原书第 ${ch.pStart}–${ch.pEnd} 页 · 约 ${ch.chars} 字</small></div>
+        <div class="toc-r">${ms.length ? `<span class="tag-3d">3D·${ms.length}局</span>` : ''}${isDone ? '<span class="tag-done">✓</span>' : ''}<span>›</span></div>
+      </button>`;
+    }).join('') + '</div>';
+  }
+
+  function openChapter(bi, ci, targetPage){
+    const book = BOOKS[bi];
+    if (!book || !book.chapters[ci]) return;
+    curBookIdx = bi; curChIdx = ci;
+    const ch = book.chapters[ci];
+    $('#toc-view').classList.add('hide');
+    $('#reader').classList.add('on');
+    $('#btn-toc').style.display = 'inline-block';
+    $('#top-title').textContent = ch.title;
+    $('#rd-kicker').textContent = `${book.title} · 第 ${ci + 1} / ${book.chapters.length} 章`;
+    $('#rd-title').textContent = ch.title;
+    const ms = modelsForChapter(book.vol, ch.pStart, ch.pEnd);
+    $('#rd-meta').innerHTML = `<span>原书第 ${ch.pStart}–${ch.pEnd} 页</span><span>约 ${ch.chars} 字</span>${ms.length ? `<span>配套 3D 地形 ${ms.length} 局</span>` : ''}`;
+
+    let html = '';
+    if (ms.length) {
+      html += `<div class="rd-3d"><div class="rd-3d-h">本章配套 3D 立体山势（点开可 360° 旋转、下雨验水、亲手点穴）</div><div class="rd-3d-grid">` +
+        ms.map(m => `<a class="rd-3d-a" href="shapan.html?id=${m.id}">${m.name} ›</a>`).join('') +
+        '</div></div>';
+    }
+    ch.pages.forEach(pg => {
+      const isHi = targetPage && +targetPage === pg.p;
+      html += `<div class="rd-pg${isHi ? ' hi' : ''}" id="pg-${pg.p}">第 ${pg.p} 页</div>`;
+      pg.blocks.forEach(b => {
+        if (b.t === 'h') html += `<h2>${b.v}</h2>`;
+        else if (b.t === 'v') html += `<div class="rd-verse">${b.v.split('\n').map(l => `<span>${l}</span>`).join('')}</div>`;
+        else html += `<p>${b.v}</p>`;
+      });
+    });
+    $('#rd-body').innerHTML = html;
+
+    const doneBtn = $('#rd-done');
+    const isDone = !!readMap[ch.id];
+    doneBtn.classList.toggle('on', isDone);
+    doneBtn.textContent = isDone ? '✓ 本章已读完' : '标记本章已读完';
+
+    const prev = ci > 0 ? book.chapters[ci - 1] : null;
+    const next = ci + 1 < book.chapters.length ? book.chapters[ci + 1] : null;
+    $('#rd-nav').innerHTML =
+      (prev ? `<button type="button" data-open="${bi}:${ci - 1}:0">‹ ${prev.title}</button>` : '<span></span>') +
+      (next ? `<button type="button" class="next" data-open="${bi}:${ci + 1}:0">${next.title} ›</button>` : '<span></span>');
+
+    if (targetPage) {
+      const el = document.getElementById('pg-' + targetPage);
+      if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+      else window.scrollTo(0, 0);
+    } else {
+      window.scrollTo(0, 0);
+    }
+  }
+
+  function showToc(){
+    curChIdx = -1;
+    $('#reader').classList.remove('on');
+    $('#toc-view').classList.remove('hide');
+    $('#btn-toc').style.display = 'none';
+    $('#top-title').textContent = '东灵峦头 · 原版精排教材';
+    renderVolBar(); renderToc();
+    window.scrollTo(0, 0);
+  }
+
+  document.body.addEventListener('click', e => {
+    const vb = e.target.closest('[data-bi]');
+    if (vb) { curBookIdx = +vb.dataset.bi; renderVolBar(); renderToc(); return; }
+    const op = e.target.closest('[data-open]');
+    if (op) { const [bi, ci, pg] = op.dataset.open.split(':').map(Number); openChapter(bi, ci, pg); return; }
+    if (e.target.id === 'btn-toc') { showToc(); return; }
+    if (e.target.id === 'btn-theme') { pref.paper = !pref.paper; applyPref(); return; }
+    if (e.target.id === 'btn-font') { pref.fs = pref.fs >= 20 ? 15 : pref.fs + 1.5; applyPref(); return; }
+    if (e.target.id === 'rd-done' && curChIdx >= 0) {
+      const ch = BOOKS[curBookIdx].chapters[curChIdx];
+      if (readMap[ch.id]) delete readMap[ch.id]; else readMap[ch.id] = 1;
+      try { localStorage.setItem(READ_KEY, JSON.stringify(readMap)); } catch(_) {}
+      const on = !!readMap[ch.id];
+      e.target.classList.toggle('on', on);
+      e.target.textContent = on ? '✓ 本章已读完' : '标记本章已读完';
+    }
+  });
+  $('#q').addEventListener('input', renderToc);
+
+  applyPref();
+  renderVolBar();
+  renderToc();
+
+  // 支持从 3D 地形馆按卷与页码直达：dongling.html?b=1&p=45
+  const sp = new URLSearchParams(location.search);
+  const qb = +(sp.get('b') || 0), qp = +(sp.get('p') || 0);
+  if (qb >= 1 && qb <= BOOKS.length) {
+    curBookIdx = qb - 1;
+    renderVolBar(); renderToc();
+    if (qp > 0) {
+      const ci = BOOKS[curBookIdx].chapters.findIndex(c => qp >= c.pStart && qp <= c.pEnd);
+      if (ci >= 0) openChapter(curBookIdx, ci, qp);
+    }
+  }
+})();
+</script>
+</body>
+</html>

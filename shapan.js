@@ -168,6 +168,7 @@
       quizMode: false,
       quizAnswered: false,
       point: [0, 0],
+      snappedLabel: '',
       bearing: 180,
       profilePts: null,
       pickMode: '',
@@ -246,15 +247,21 @@
       quizGroup = new THREE.Group();
       scene.add(quizGroup);
 
-      // 立极小针（仅在移动立极点或开罗盘时可见）
-      const pinGeo = new THREE.CylinderGeometry(0.04, 0.015, 0.9, 10);
-      const pinMat = new THREE.MeshStandardMaterial({ color: 0xffe066, roughness: 0.35 });
-      const headGeo = new THREE.SphereGeometry(0.14, 14, 12);
-      const headMat = new THREE.MeshStandardMaterial({ color: 0xe03c28, roughness: 0.3 });
+      // 立极小针（透视置顶，永远不被山体遮挡）
+      const pinGeo = new THREE.CylinderGeometry(0.045, 0.018, 1.05, 10);
+      const pinMat = new THREE.MeshBasicMaterial({ color: 0xffe066, depthTest: false, depthWrite: false });
+      const headGeo = new THREE.SphereGeometry(0.16, 14, 12);
+      const headMat = new THREE.MeshBasicMaterial({ color: 0xff4b36, depthTest: false, depthWrite: false });
+      const ringGeo = new THREE.RingGeometry(0.28, 0.42, 28);
+      ringGeo.rotateX(-Math.PI / 2);
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0xffe066, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false });
       pinMesh = new THREE.Group();
-      const stem = new THREE.Mesh(pinGeo, pinMat); stem.position.y = 0.45;
-      const head = new THREE.Mesh(headGeo, headMat); head.position.y = 0.92;
-      pinMesh.add(stem, head);
+      const stem = new THREE.Mesh(pinGeo, pinMat); stem.position.y = 0.52;
+      const head = new THREE.Mesh(headGeo, headMat); head.position.y = 1.06;
+      const ring = new THREE.Mesh(ringGeo, ringMat); ring.position.y = 0.08;
+      pinMesh.add(stem, head, ring);
+      pinMesh.renderOrder = 22;
+      pinMesh.traverse(o => { o.renderOrder = 22; });
       scene.add(pinMesh);
 
       window.addEventListener('resize', () => {
@@ -548,10 +555,32 @@
       return { yaw: base.yaw, pitch: base.pitch, dist: +(base.dist * boost).toFixed(2), tx: 0, ty: 1.2, tz: 0 };
     }
 
+    function snapToMarker(nx, ny, radius){
+      const r = radius || 0.16;
+      const m = state.cur;
+      if (!m) return { x: nx, y: ny, label: '' };
+      const cands = [];
+      (m.markers || []).forEach(p => cands.push({ x: p.x, y: p.y, label: p.label }));
+      (m.xueDots || []).forEach((p, i) => {
+        if (!cands.some(c => Math.hypot(c.x - p.x, c.y - p.y) < 0.05)) {
+          cands.push({ x: p.x, y: p.y, label: i === 0 ? '真穴点' : `穴点${i + 1}` });
+        }
+      });
+      let best = null, bestD = r;
+      for (let i = 0; i < cands.length; i++) {
+        const d = Math.hypot(cands[i].x - nx, cands[i].y - ny);
+        if (d <= bestD) { bestD = d; best = cands[i]; }
+      }
+      return best ? { x: best.x, y: best.y, label: best.label } : { x: nx, y: ny, label: '' };
+    }
+
     function loadModel(model, opts){
       const keepCam = !!(opts && opts.keepCam);
       state.cur = model;
       state.point = model.defaultPoint ? model.defaultPoint.slice() : [0, 0];
+      const initSnap = snapToMarker(state.point[0], state.point[1], 0.12);
+      state.snappedLabel = initSnap.label;
+      if (initSnap.label) state.point = [initSnap.x, initSnap.y];
       state.bearing = model.defaultBearing != null ? model.defaultBearing : 180;
       state.profilePts = model.defaultProfile ? model.defaultProfile.slice() : [-0.6, 0, 0.6, 0];
       state.liqi = { long: '', lai: [], qu: [], feng: [] };
@@ -579,6 +608,11 @@
       if ($('#teach-p')) $('#teach-p').textContent = model.teach;
       if ($('#teach-src')) $('#teach-src').textContent = `出处：${model.src}`;
       if ($('#teach-lec')) $('#teach-lec').href = `./#lec=${model.lec}`;
+      if ($('#teach-book')) {
+        const bno = (model.vol && model.vol.includes('书二')) ? 2 : 1;
+        const pm = (model.page || '').match(/\d+/);
+        $('#teach-book').href = pm ? `dongling.html?b=${bno}&p=${pm[0]}` : `dongling.html?b=${bno}`;
+      }
       document.querySelectorAll('.cat-item').forEach(b => b.classList.toggle('on', b.dataset.cid === model.id));
 
       // 吉凶正反对照按钮
@@ -805,12 +839,16 @@
       }
       if (compassMesh) { scene.remove(compassMesh); compassMesh.geometry.dispose(); compassMesh.material.map.dispose(); compassMesh.material.dispose(); compassMesh = null; }
       if (state.showCompass && scene) {
-        const g = new THREE.PlaneBufferGeometry(9.4, 9.4);
+        const g = new THREE.PlaneBufferGeometry(9.6, 9.6);
         g.rotateX(-Math.PI / 2);
         const tex = makeCompassTexture(state.bearing);
-        const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+        // depthTest: false + renderOrder: 20，确保罗盘点在深谷或山腹时永不被山体遮挡！
+        const mat = new THREE.MeshBasicMaterial({
+          map: tex, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide
+        });
         compassMesh = new THREE.Mesh(g, mat);
-        compassMesh.position.set(p.x, p.y + 0.55, p.z);
+        compassMesh.position.set(p.x, p.y + 0.45, p.z);
+        compassMesh.renderOrder = 20;
         scene.add(compassMesh);
       }
     }
@@ -873,14 +911,22 @@
     function renderLiqi(){
       const xiang = degToShan(state.bearing), zuo = degToShan(state.bearing + 180);
       if ($('#val-zx')) $('#val-zx').textContent = `${zuo.shan}山${xiang.shan}向 (${xiang.deg}°)`;
+      const snapRow = $('#lq-snap-pins');
+      if (snapRow && state.cur) {
+        const ms = state.cur.markers || [];
+        snapRow.innerHTML = ms.length ? (
+          '<span style="font-size:11.5px;color:var(--mute)">吸附立极：</span>' +
+          ms.map((p, i) => `<button type="button" class="chip${state.snappedLabel === p.label ? ' on' : ''}" data-snap="${i}">${p.label}</button>`).join('')
+        ) : '';
+      }
       const tags = $('#lq-tags');
       if (tags) {
         const arr = [];
         if (state.liqi.long) arr.push(`<span class="ltag">入首龙：${state.liqi.long} <i data-rm="long">×</i></span>`);
-        state.liqi.lai.forEach((x, i) => arr.push(`<span class="ltag">来水：${x.d} <i data-rm="lai:${i}">×</i></span>`));
-        state.liqi.qu.forEach((x, i) => arr.push(`<span class="ltag">去水：${x.d} <i data-rm="qu:${i}">×</i></span>`));
-        state.liqi.feng.forEach((x, i) => arr.push(`<span class="ltag">砂峰：${x.d} <i data-rm="feng:${i}">×</i></span>`));
-        tags.innerHTML = arr.length ? arr.join('') : '<span style="color:var(--mute);font-size:12px">点上方按钮后，直接在 3D 山体上点一下即可自动读山并对照杨公口诀。</span>';
+        state.liqi.lai.forEach((x, i) => arr.push(`<span class="ltag">来水：${x.d}${x.lbl ? '·' + x.lbl : ''} <i data-rm="lai:${i}">×</i></span>`));
+        state.liqi.qu.forEach((x, i) => arr.push(`<span class="ltag">去水：${x.d}${x.lbl ? '·' + x.lbl : ''} <i data-rm="qu:${i}">×</i></span>`));
+        state.liqi.feng.forEach((x, i) => arr.push(`<span class="ltag">砂峰：${x.d}${x.lbl ? '·' + x.lbl : ''} <i data-rm="feng:${i}">×</i></span>`));
+        tags.innerHTML = arr.length ? arr.join('') : '<span style="color:var(--mute);font-size:12px">点山体标点可自动磁吸定位；或先点上方按钮再点山体读山对照杨公口诀。</span>';
       }
       const res = $('#lq-res');
       if (res && typeof kdCheck === 'function') {
@@ -926,7 +972,8 @@
           const s = degToShan(deg);
           $('#hud-read').innerHTML = `立穴环顾 · 正看 <b>${s.shan}方</b>（${fpvSectorText(deg)}）`;
         } else {
-          $('#hud-read').innerHTML = `立极海拔 <b>${h}m</b> · <b>${zuo.shan}山${xiang.shan}向</b>`;
+          const snapTxt = state.snappedLabel ? `已吸附 <b>${state.snappedLabel}</b> · ` : '';
+          $('#hud-read').innerHTML = `${snapTxt}海拔 <b>${h}m</b> · <b>${zuo.shan}山${xiang.shan}向</b>`;
         }
       }
       if ($('#btn-labels')) $('#btn-labels').classList.toggle('on', state.showLabels);
@@ -1142,15 +1189,18 @@
         updateProfileLine3D(); renderProfile(); openDrawer('profile'); return;
       }
       if (['long','lai','qu','feng'].includes(state.pickMode)) {
-        const deg = bearingFromXY(state.point[0], state.point[1], nx, ny);
+        const sn = snapToMarker(nx, ny, 0.16);
+        const deg = bearingFromXY(state.point[0], state.point[1], sn.x, sn.y);
         const info = degToShan(deg), val = info.riding || info.shan;
         if (state.pickMode === 'long') state.liqi.long = val;
-        else state.liqi[state.pickMode].push({ d: val });
+        else state.liqi[state.pickMode].push({ d: val, lbl: sn.label });
         state.pickMode = '';
         document.querySelectorAll('[data-pick]').forEach(b => b.classList.remove('on'));
         syncUI(); openDrawer('liqi'); return;
       }
-      state.point = [nx, ny];
+      const sn = snapToMarker(nx, ny, 0.16);
+      state.point = [sn.x, sn.y];
+      state.snappedLabel = sn.label;
       updatePinAndCompass(); syncUI();
     }
 
@@ -1347,6 +1397,14 @@
           updateProfileLine3D(); renderProfile();
         } else if (b.id === 'btn-prof-pick') {
           state.pickMode = 'prof1'; closeDrawers();
+        } else if (b.dataset.snap != null) {
+          const p = state.cur && state.cur.markers && state.cur.markers[+b.dataset.snap];
+          if (p) {
+            state.point = [p.x, p.y];
+            state.snappedLabel = p.label;
+            state.showCompass = true;
+            updatePinAndCompass(); syncUI();
+          }
         } else if (b.dataset.pick) {
           state.pickMode = (state.pickMode === b.dataset.pick) ? '' : b.dataset.pick;
           document.querySelectorAll('[data-pick]').forEach(x => x.classList.toggle('on', x.dataset.pick === state.pickMode));

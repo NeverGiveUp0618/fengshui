@@ -59,11 +59,19 @@ console.log('\n— 站点接入与缓存 —');
 const idxHtml = fs.readFileSync(D + 'index.html', 'utf8');
 const swJs = fs.readFileSync(D + 'sw.js', 'utf8');
 t('观山首页已挂接 shapan.html', () => /href="shapan\.html"/.test(idxHtml) ? true : '缺少入口');
-t('sw.js 已升至 v60 且缓存 three.min.js 与 terrain3d.js', () => {
+t('sw.js 已升至 v61 且缓存 three.min.js、terrain3d.js 与 dongling.html', () => {
   const m = swJs.match(/guanshan-v(\d+)/);
-  return m && +m[1] >= 60 && swJs.includes('three.min.js') && swJs.includes('terrain3d.js') ? true : 'sw 未更新';
+  return m && +m[1] >= 61 && swJs.includes('three.min.js') && swJs.includes('terrain3d.js') && swJs.includes('dongling.html') ? true : 'sw 未更新';
 });
-t('首页已引入 terrain3d.js 实现体系精讲双向直达 3D 地形', () => idxHtml.includes('data/terrain3d.js') ? true : 'index.html 未引入 terrain3d.js');
+t('首页已引入 terrain3d.js 并挂接东灵原版精排教材 dongling.html', () => idxHtml.includes('data/terrain3d.js') && idxHtml.includes('href="dongling.html"') ? true : '首页缺少入口');
+t('东灵两卷原版精排教材数据齐全且无广告水印', () => {
+  const raw = fs.readFileSync(D + 'data/dongling_books.js', 'utf8');
+  if (/18139878273|heluoyishi|获取更多易学/.test(raw)) return '含未清理广告词';
+  const { DONGLING_BOOKS } = require(D + 'data/dongling_books.js');
+  const chs = DONGLING_BOOKS.reduce((s, b) => s + b.chapters.length, 0);
+  const chars = DONGLING_BOOKS.reduce((s, b) => s + b.chapters.reduce((a, c) => a + c.chars, 0), 0);
+  return (DONGLING_BOOKS.length === 2 && chs === 22 && chars > 80000) ? true : `异常: ${DONGLING_BOOKS.length}卷/${chs}章/${chars}字`;
+});
 
 console.log('\n— DOM 页面冒烟 —');
 const dom = new JSDOM(fs.readFileSync(D + 'shapan.html', 'utf8'), {
@@ -96,7 +104,11 @@ setTimeout(() => {
   box.dispatchEvent(new w.Event('input'));
   t('选局目录支持关键词检索（盖粘）', () => d.querySelectorAll('#cat-list .cat-item').length >= 1 ? true : '检索异常');
   d.querySelector('[data-drawer="liqi"]').click();
-  t('点击地盘理气打开理气对照抽屉', () => d.getElementById('drawer-liqi').classList.contains('on') ? true : '未打开');
+  t('点击地盘理气打开理气对照抽屉并展示地标吸附按钮', () => d.getElementById('drawer-liqi').classList.contains('on') && d.querySelectorAll('#lq-snap-pins [data-snap]').length >= 1 ? true : '未渲染吸附按钮');
+  const snapBtn = d.querySelector('#lq-snap-pins [data-snap]');
+  if (snapBtn) snapBtn.click();
+  t('点击地标吸附按钮将罗盘磁吸至标点并更新 HUD', () => /已吸附/.test(d.getElementById('hud-read').textContent) ? true : d.getElementById('hud-read').textContent);
+  t('讲解卡提供直达东灵原书本页链接', () => /dongling\.html\?b=[12]&p=\d+/.test(d.getElementById('teach-book').getAttribute('href') || '') ? true : d.getElementById('teach-book').getAttribute('href'));
 
   // 新五项交互功能冒烟
   d.getElementById('btn-quiz').click();
