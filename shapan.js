@@ -121,13 +121,38 @@
     return tex;
   }
 
+  // 经典吉凶/正反对照表（双向互跳，保持同一 3D 视角原位对比）
+  const CONTRAST_PAIRS = [
+    ['dl_woxue', 'dl_yangwa'], ['dl_yudai', 'dl_fangong'], ['dl_wutong', 'dl_yangliu'],
+    ['dl_guoxia', 'dl_aofeng'], ['dl_chaoan', 'dl_mt_zhai'], ['dl_biya_an', 'dl_emei'],
+    ['dl_taiyang', 'dl_ty_kaikou'], ['dl_ty_gongjiao', 'dl_ty_dangu'], ['dl_mianti', 'dl_liti'],
+    ['dl_paiya', 'dl_fanbei'], ['dl_shuikou', 'dl_kongyuan'], ['dl_nishui', 'dl_shunshui'],
+    ['dl_ruxue', 'dl_tushe'], ['dl_tuxue', 'dl_litou'], ['dl_qianxue', 'dl_baihu'],
+    ['dl_tiancai', 'dl_aonao'], ['dl_gainian', 'dl_zhanjie'], ['dl_cangsha', 'dl_tuosha'],
+    ['dl_yasha', 'dl_shansha'], ['dl_fumu', 'dl_zhanshou'], ['dl_kaizhang', 'dl_duanjian'],
+    ['dl_feilong', 'dl_huilong'], ['dl_guangui', 'dl_jiele']
+  ];
+  const CONTRAST_MAP = {};
+  CONTRAST_PAIRS.forEach(([a, b]) => { CONTRAST_MAP[a] = b; CONTRAST_MAP[b] = a; });
+
   function createApp(){
     const $ = s => document.querySelector(s);
     const list = (typeof TERRAIN3D !== 'undefined') ? TERRAIN3D : [];
+    const PROG_KEY = 'guanshan_t3d_v1';
+    function loadProg(){
+      try {
+        const d = JSON.parse(localStorage.getItem(PROG_KEY) || '{}');
+        return { learned: d.learned || {}, fav: d.fav || {}, quiz: d.quiz || {} };
+      } catch(_) { return { learned: {}, fav: {}, quiz: {} }; }
+    }
+    const prog = loadProg();
+    function saveProg(){ try { localStorage.setItem(PROG_KEY, JSON.stringify(prog)); } catch(_) {} }
+
     const state = {
       cur: null,
       vol: '全部',
       group: '全部',
+      cfilt: 'all',
       search: '',
       gridN: 256,
       heights: null,
@@ -136,6 +161,12 @@
       showLabels: true,
       showLines: true,
       showCompass: false,
+      showRain: false,
+      fpv: false,
+      fpvYaw: Math.PI,
+      fpvPitch: 0.04,
+      quizMode: false,
+      quizAnswered: false,
       point: [0, 0],
       bearing: 180,
       profilePts: null,
@@ -146,7 +177,7 @@
       targetCam: null
     };
 
-    let renderer, scene, camera, sunLight, terrainMesh, horizonMesh, overlayGroup, compassMesh, profLine, pinMesh;
+    let renderer, scene, camera, sunLight, terrainMesh, horizonMesh, overlayGroup, quizGroup, rainPoints, rainDrops = [], riverFlows = [], compassMesh, profLine, pinMesh;
 
     function normToWorld(nx, ny, hMeters){
       const m = state.cur;
@@ -212,6 +243,8 @@
 
       overlayGroup = new THREE.Group();
       scene.add(overlayGroup);
+      quizGroup = new THREE.Group();
+      scene.add(quizGroup);
 
       // 立极小针（仅在移动立极点或开罗盘时可见）
       const pinGeo = new THREE.CylinderGeometry(0.04, 0.015, 0.9, 10);
@@ -242,6 +275,17 @@
 
     function updateCamera(){
       if (!camera) return;
+      if (state.fpv && state.cur && state.heights) {
+        const p = normToWorld(state.point[0], state.point[1], sampleH(state.point[0], state.point[1]));
+        camera.position.set(p.x, p.y + 0.92, p.z);
+        const cp = Math.cos(state.fpvPitch), sp = Math.sin(state.fpvPitch);
+        camera.lookAt(
+          p.x + Math.sin(state.fpvYaw) * cp * 12,
+          p.y + 0.92 + sp * 12,
+          p.z - Math.cos(state.fpvYaw) * cp * 12
+        );
+        return;
+      }
       if (state.targetCam) {
         const tc = state.targetCam, c = state.cam;
         let done = true;
@@ -281,16 +325,118 @@
       });
     }
 
+    let animTick = 0;
+    function stepWaterAnimations(){
+      animTick += 0.0065;
+      // 1. 动态河流水流光粒（水来 → 水去）
+      for (let i = 0; i < riverFlows.length; i++) {
+        const rf = riverFlows[i];
+        const pos = rf.pts.geometry.attributes.position;
+        const n = rf.count;
+        for (let k = 0; k < n; k++) {
+          const t = (k / n + animTick * 0.65) % 1.0;
+          const v = rf.curve.getPoint(t);
+          pos.setXYZ(k, v.x, v.y + 0.14, v.z);
+        }
+        pos.needsUpdate = true;
+      }
+      // 2. 下雨验水：雨滴沿真实坡度梯度滚落（真穴微凸分水绕过，仰瓦凹沟直冲穴心）
+      if (state.showRain && rainPoints && state.heights && state.cur) {
+        const pos = rainPoints.geometry.attributes.position;
+        const eps = 0.018;
+        const relief = Math.max(1, state.cur.maxH - state.cur.minH);
+        for (let i = 0; i < rainDrops.length; i++) {
+          const d = rainDrops[i];
+          d.age += 1;
+          const h0 = sampleH(d.x, d.y);
+          const hx = (sampleH(d.x + eps, d.y) - sampleH(d.x - eps, d.y)) / (2 * eps);
+          const hy = (sampleH(d.x, d.y + eps) - sampleH(d.x, d.y - eps)) / (2 * eps);
+          const gx = -hx / relief, gy = -hy / relief;
+          d.vx = d.vx * 0.84 + gx * 0.055;
+          d.vy = d.vy * 0.84 + gy * 0.055;
+          const sp = Math.hypot(d.vx, d.vy);
+          if (sp > 0.022) { d.vx *= 0.022 / sp; d.vy *= 0.022 / sp; }
+          d.x += d.vx; d.y += d.vy;
+          // 到谷底滞留或超出边界即在山脊高处重生
+          if (d.age > d.life || Math.abs(d.x) > 0.94 || Math.abs(d.y) > 0.94 || (sp < 0.00055 && d.age > 35)) {
+            respawnDrop(d);
+          }
+          const v = normToWorld(d.x, d.y, sampleH(d.x, d.y));
+          pos.setXYZ(i, v.x, v.y + 0.16, v.z);
+        }
+        pos.needsUpdate = true;
+      }
+    }
+
     function animate(){
       requestAnimationFrame(animate);
       updateCamera();
+      stepWaterAnimations();
       if (renderer && scene && camera) {
         renderer.render(scene, camera);
         updateLabels();
       }
     }
 
-    // ===== 绘制书本原味 3D 贴地脉线（红虚线龙脊 + 金黄穴点/晕圈 + 青蓝水流箭头）=====
+    let dropTex = null;
+    function getDropTex(){
+      if (dropTex) return dropTex;
+      const cv = document.createElement('canvas'); cv.width = 32; cv.height = 32;
+      const ctx = cv.getContext('2d');
+      const g = ctx.createRadialGradient(16, 16, 1, 16, 16, 15);
+      g.addColorStop(0, 'rgba(220,250,255,1)');
+      g.addColorStop(0.45, 'rgba(72,205,255,0.88)');
+      g.addColorStop(1, 'rgba(30,160,240,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, 32, 32);
+      dropTex = new THREE.CanvasTexture(cv);
+      return dropTex;
+    }
+
+    function respawnDrop(d){
+      // 偏向在中高坡面投放雨水，更清晰展示分水脊与汇水沟
+      for (let tries = 0; tries < 6; tries++) {
+        const x = (Math.random() * 1.56 - 0.78);
+        const y = (Math.random() * 1.56 - 0.78);
+        const h = sampleH(x, y);
+        const norm = (h - state.cur.minH) / Math.max(1, state.cur.maxH - state.cur.minH);
+        if (norm > 0.22 || tries === 5) {
+          d.x = x; d.y = y; d.vx = 0; d.vy = 0; d.age = 0; d.life = 130 + ((Math.random() * 110) | 0);
+          return;
+        }
+      }
+    }
+
+    function rebuildRain(){
+      if (rainPoints) {
+        scene.remove(rainPoints);
+        rainPoints.geometry.dispose();
+        rainPoints.material.dispose();
+        rainPoints = null;
+      }
+      rainDrops = [];
+      if (!state.showRain || !scene || !state.heights || !state.cur) return;
+      const COUNT = 280;
+      const arr = new Float32Array(COUNT * 3);
+      for (let i = 0; i < COUNT; i++) {
+        const d = { x: 0, y: 0, vx: 0, vy: 0, age: 0, life: 160 };
+        respawnDrop(d);
+        d.age = (Math.random() * d.life) | 0;
+        rainDrops.push(d);
+        const v = normToWorld(d.x, d.y, sampleH(d.x, d.y));
+        arr[i * 3] = v.x; arr[i * 3 + 1] = v.y + 0.16; arr[i * 3 + 2] = v.z;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+      const mat = new THREE.PointsMaterial({
+        map: getDropTex(), size: 0.48, transparent: true, depthWrite: false,
+        blending: THREE.AdditiveBlending, opacity: 0.92
+      });
+      rainPoints = new THREE.Points(geo, mat);
+      rainPoints.renderOrder = 4;
+      scene.add(rainPoints);
+    }
+
+    // ===== 绘制书本原味 3D 贴地脉线（红虚线龙脊 + 金黄穴点/晕圈 + 动态青蓝水流箭头）=====
     function rebuildOverlays(){
       if (!overlayGroup) return;
       while (overlayGroup.children.length) {
@@ -298,6 +444,7 @@
         if (ch.geometry) ch.geometry.dispose();
         if (ch.material) ch.material.dispose();
       }
+      riverFlows = [];
       if (!state.showLines || !state.cur || !state.heights) return;
       const m = state.cur;
 
@@ -349,7 +496,7 @@
         overlayGroup.add(new THREE.Line(rGeo, new THREE.LineBasicMaterial({ color: 0xf07a22 })));
       });
 
-      // 3. 青蓝水流曲线（水来 → 水去，带末端箭头）
+      // 3. 动态青蓝水流曲线（水来 → 水去，带流动光粒与末端箭头）
       (m.waterLines || []).forEach(poly => {
         const curvePts = poly.map(([x, y]) => {
           const v = normToWorld(x, y, sampleH(x, y));
@@ -357,17 +504,41 @@
           return v;
         });
         const curve = new THREE.CatmullRomCurve3(curvePts);
-        const tube = new THREE.TubeGeometry(curve, 48, 0.14, 8, false);
-        const mat = new THREE.MeshBasicMaterial({ color: 0x1eb0f0 });
+        const tube = new THREE.TubeGeometry(curve, 48, 0.13, 8, false);
+        const mat = new THREE.MeshBasicMaterial({ color: 0x1ea8e8, transparent: true, opacity: 0.78 });
         overlayGroup.add(new THREE.Mesh(tube, mat));
         // 末端箭头圆锥
         const end = curve.getPoint(1);
         const tan = curve.getTangent(1).normalize();
-        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.75, 10), mat);
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.75, 10), new THREE.MeshBasicMaterial({ color: 0x5ad4ff }));
         cone.position.copy(end);
         cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan);
         overlayGroup.add(cone);
+        // 动态流向光珠
+        const cnt = 18;
+        const pArr = new Float32Array(cnt * 3);
+        const pGeo = new THREE.BufferGeometry();
+        pGeo.setAttribute('position', new THREE.BufferAttribute(pArr, 3));
+        const pMat = new THREE.PointsMaterial({ map: getDropTex(), size: 0.56, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+        const pts = new THREE.Points(pGeo, pMat);
+        pts.renderOrder = 4;
+        overlayGroup.add(pts);
+        riverFlows.push({ curve, pts, count: cnt });
       });
+    }
+
+    function clearQuizGroup(){
+      if (!quizGroup) return;
+      while (quizGroup.children.length) {
+        const ch = quizGroup.children.pop();
+        if (ch.geometry) ch.geometry.dispose();
+        if (ch.material) ch.material.dispose();
+      }
+    }
+
+    function getContrastModel(id){
+      const pid = CONTRAST_MAP[id];
+      return pid ? list.find(x => x.id === pid) : null;
     }
 
     function defaultCamFor(model){
@@ -377,16 +548,27 @@
       return { yaw: base.yaw, pitch: base.pitch, dist: +(base.dist * boost).toFixed(2), tx: 0, ty: 1.2, tz: 0 };
     }
 
-    function loadModel(model){
+    function loadModel(model, opts){
+      const keepCam = !!(opts && opts.keepCam);
       state.cur = model;
       state.point = model.defaultPoint ? model.defaultPoint.slice() : [0, 0];
       state.bearing = model.defaultBearing != null ? model.defaultBearing : 180;
       state.profilePts = model.defaultProfile ? model.defaultProfile.slice() : [-0.6, 0, 0.6, 0];
       state.liqi = { long: '', lai: [], qu: [], feng: [] };
       state.pickMode = '';
-      if (model.defaultCam) {
-        state.cam = defaultCamFor(model);
-        state.targetCam = null;
+      if (!keepCam) {
+        state.fpv = false;
+        if (model.defaultCam) {
+          state.cam = defaultCamFor(model);
+          state.targetCam = null;
+        }
+      }
+      clearQuizGroup();
+      if (state.quizMode) {
+        state.quizAnswered = false;
+        state.showLabels = false;
+        state.showLines = false;
+        renderQuizBar('prompt');
       }
 
       if ($('#loading')) $('#loading').classList.add('on');
@@ -398,6 +580,20 @@
       if ($('#teach-src')) $('#teach-src').textContent = `出处：${model.src}`;
       if ($('#teach-lec')) $('#teach-lec').href = `./#lec=${model.lec}`;
       document.querySelectorAll('.cat-item').forEach(b => b.classList.toggle('on', b.dataset.cid === model.id));
+
+      // 吉凶正反对照按钮
+      const pair = getContrastModel(model.id);
+      const cpill = $('#btn-contrast');
+      const tpair = $('#btn-teach-contrast');
+      if (cpill) {
+        cpill.classList.toggle('on', !!pair);
+        if (pair) cpill.textContent = `⇄ 对照：${pair.name}`;
+      }
+      if (tpair) {
+        tpair.style.display = pair ? 'inline-block' : 'none';
+        if (pair) tpair.textContent = `⇄ 对照：${pair.name}`;
+      }
+      syncTeachMarks();
 
       const layer = $('#labels-layer');
       if (layer) {
@@ -581,6 +777,7 @@
       scene.add(terrainMesh);
 
       rebuildOverlays();
+      rebuildRain();
       updatePinAndCompass();
       updateProfileLine3D();
     }
@@ -593,6 +790,7 @@
       pos.needsUpdate = true;
       terrainMesh.geometry.computeVertexNormals();
       rebuildOverlays();
+      rebuildRain();
       updatePinAndCompass();
       updateProfileLine3D();
     }
@@ -694,15 +892,167 @@
       }
     }
 
+    function syncTeachMarks(){
+      if (!state.cur) return;
+      const id = state.cur.id;
+      const bl = $('#btn-learned'), bf = $('#btn-fav');
+      if (bl) {
+        const ok = !!prog.learned[id];
+        bl.classList.toggle('ok', ok);
+        bl.textContent = ok ? '✓ 已掌握' : '✓ 标为已学';
+      }
+      if (bf) {
+        const fv = !!prog.fav[id];
+        bf.classList.toggle('fav', fv);
+        bf.textContent = fv ? '★ 已收藏' : '☆ 收藏';
+      }
+    }
+
+    function fpvSectorText(deg){
+      const rel = normDeg(deg - state.bearing);
+      if (rel < 45 || rel >= 315) return '前朝明堂';
+      if (rel < 135) return '右白虎方';
+      if (rel < 225) return '后靠玄武';
+      return '左青龙方';
+    }
+
     function syncUI(){
       if (!state.cur) return;
       const h = state.heights ? Math.round(sampleH(state.point[0], state.point[1])) : '--';
       const xiang = degToShan(state.bearing), zuo = degToShan(state.bearing + 180);
-      if ($('#hud-read')) $('#hud-read').innerHTML = `立极海拔 <b>${h}m</b> · <b>${zuo.shan}山${xiang.shan}向</b>`;
+      if ($('#hud-read')) {
+        if (state.fpv) {
+          const deg = normDeg(state.fpvYaw * 180 / Math.PI);
+          const s = degToShan(deg);
+          $('#hud-read').innerHTML = `立穴环顾 · 正看 <b>${s.shan}方</b>（${fpvSectorText(deg)}）`;
+        } else {
+          $('#hud-read').innerHTML = `立极海拔 <b>${h}m</b> · <b>${zuo.shan}山${xiang.shan}向</b>`;
+        }
+      }
       if ($('#btn-labels')) $('#btn-labels').classList.toggle('on', state.showLabels);
       if ($('#btn-lines')) $('#btn-lines').classList.toggle('on', state.showLines);
       if ($('#btn-compass')) $('#btn-compass').classList.toggle('on', state.showCompass);
+      if ($('#btn-rain')) $('#btn-rain').classList.toggle('rain-on', state.showRain);
+      if ($('#btn-quiz')) $('#btn-quiz').classList.toggle('quiz-on', state.quizMode);
+      if ($('#btn-eye')) $('#btn-eye').classList.toggle('on', state.fpv);
+      syncTeachMarks();
       renderLiqi();
+    }
+
+    // ===== 考考我：隐藏答案、亲自在 3D 山体上点穴 =====
+    function renderQuizBar(stage, info){
+      const bar = $('#quiz-bar');
+      if (!bar) return;
+      bar.classList.toggle('on', state.quizMode);
+      if (!state.quizMode || !state.cur) return;
+      const msg = $('#quiz-msg'), acts = $('#quiz-acts');
+      if ($('#quiz-title')) $('#quiz-title').textContent = `点穴实战 · ${state.cur.name}`;
+      if (stage === 'prompt') {
+        msg.className = 'quiz-msg';
+        msg.textContent = '已隐藏穴位、脉线与地标。请先 360° 观察山势，然后在 3D 山体上亲手点出最合理的「真穴 / 核心位置」。';
+        acts.innerHTML = '<button type="button" class="chip" id="btn-quiz-reveal">直接看答案</button><button type="button" class="chip" id="btn-quiz-next">换一局考我</button>';
+      } else if (stage === 'result' && info) {
+        msg.className = 'quiz-msg ' + info.cls;
+        msg.textContent = info.text;
+        acts.innerHTML = '<button type="button" class="chip" id="btn-quiz-retry">再试一次</button><button type="button" class="chip" id="btn-quiz-next">下一局考我</button><button type="button" class="chip" data-drawer="teach">看原书讲解</button>';
+      }
+    }
+
+    function startQuiz(){
+      state.quizMode = true;
+      state.quizAnswered = false;
+      state.fpv = false;
+      state.showLabels = false;
+      state.showLines = false;
+      closeDrawers();
+      clearQuizGroup();
+      rebuildOverlays();
+      renderQuizBar('prompt');
+      syncUI();
+    }
+
+    function exitQuiz(){
+      state.quizMode = false;
+      state.quizAnswered = false;
+      state.showLabels = true;
+      state.showLines = true;
+      clearQuizGroup();
+      rebuildOverlays();
+      renderQuizBar();
+      syncUI();
+    }
+
+    function revealQuizAnswer(){
+      if (!state.cur) return;
+      state.quizAnswered = true;
+      state.showLabels = true;
+      state.showLines = true;
+      rebuildOverlays();
+      renderQuizBar('result', {
+        cls: 'near',
+        text: `已亮出参考穴位与脉线：${state.cur.sub}。对照山势看清龙脉落点后，可以切下一局继续练手。`
+      });
+      syncUI();
+    }
+
+    function gradeQuizTap(nx, ny){
+      if (!state.cur) return;
+      const m = state.cur;
+      const targets = (m.xueDots && m.xueDots.length) ? m.xueDots.map(d => [d.x, d.y]) : [m.defaultPoint || [0, 0]];
+      let best = targets[0], bestD = Infinity;
+      targets.forEach(([tx, ty]) => {
+        const d = Math.hypot(nx - tx, ny - ty);
+        if (d < bestD) { bestD = d; best = [tx, ty]; }
+      });
+      const distM = Math.round(bestD * ((m.spanM || 1000) * 0.5));
+      const dx = nx - best[0], dy = ny - best[1];
+      const hint = (Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? '偏右' : '偏左') : (dy > 0 ? '偏前(偏低)' : '偏后(偏高)'));
+
+      // 3D 标出用户点击位置 + 与真穴的虚线对照
+      clearQuizGroup();
+      if (quizGroup && state.heights) {
+        const pu = normToWorld(nx, ny, sampleH(nx, ny));
+        const pt = normToWorld(best[0], best[1], sampleH(best[0], best[1]));
+        const pin = new THREE.Mesh(
+          new THREE.SphereGeometry(0.24, 14, 12),
+          new THREE.MeshBasicMaterial({ color: bestD <= 0.14 ? 0x6ec492 : 0x55d8ff })
+        );
+        pin.position.set(pu.x, pu.y + 0.18, pu.z);
+        quizGroup.add(pin);
+        const lGeo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(pu.x, pu.y + 0.22, pu.z),
+          new THREE.Vector3(pt.x, pt.y + 0.22, pt.z)
+        ]);
+        const line = new THREE.Line(lGeo, new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.3, gapSize: 0.2 }));
+        line.computeLineDistances();
+        quizGroup.add(line);
+      }
+
+      state.quizAnswered = true;
+      state.showLabels = true;
+      state.showLines = true;
+      rebuildOverlays();
+
+      const qrec = prog.quiz[m.id] || { ok: 0, try: 0 };
+      qrec.try += 1;
+      let cls = 'bad', text = '';
+      if (bestD <= 0.14) {
+        qrec.ok += 1;
+        prog.learned[m.id] = 1;
+        cls = 'ok';
+        text = `正中真穴！误差仅约 ${distM} 米（已自动标为「已掌握」）。`;
+      } else if (bestD <= 0.28) {
+        cls = 'near';
+        text = `很接近穴场！离真穴约 ${distM} 米（略${hint}），对照黄点再体会落脉位置。`;
+      } else {
+        cls = 'bad';
+        text = `偏离真穴约 ${distM} 米（明显${hint}），建议点「看原书讲解」对照山脊与水势再试。`;
+      }
+      prog.quiz[m.id] = qrec;
+      saveProg();
+      renderCatalog();
+      renderQuizBar('result', { cls, text });
+      syncUI();
     }
 
     function openDrawer(name){
@@ -733,8 +1083,14 @@
         const dx = e.clientX - lx, dy = e.clientY - ly;
         if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
         lx = e.clientX; ly = e.clientY;
-        state.cam.yaw -= dx * 0.008;
-        state.cam.pitch = clamp(state.cam.pitch + dy * 0.006, 0.12, 1.48);
+        if (state.fpv) {
+          state.fpvYaw -= dx * 0.0065;
+          state.fpvPitch = clamp(state.fpvPitch - dy * 0.005, -0.38, 0.68);
+          syncUI();
+        } else {
+          state.cam.yaw -= dx * 0.008;
+          state.cam.pitch = clamp(state.cam.pitch + dy * 0.006, 0.12, 1.48);
+        }
       });
       el.addEventListener('pointerup', e => {
         if (!dragging) return;
@@ -772,6 +1128,10 @@
     }
 
     function handleHit(nx, ny){
+      if (state.quizMode && !state.quizAnswered) {
+        gradeQuizTap(nx, ny);
+        return;
+      }
       if (state.pickMode === 'prof1') {
         state.profStart = [nx, ny]; state.pickMode = 'prof2';
         if ($('#pinfo')) $('#pinfo').textContent = '已定起点，请再点第二个位置切剖面…';
@@ -819,6 +1179,10 @@
     function renderCatalog(){
       const title = $('#cat-drawer-title');
       if (title) title.textContent = `东灵两卷 3D 地形目录（共 ${list.length} 局）`;
+      const learnedCnt = list.filter(x => prog.learned[x.id]).length;
+      if ($('#cat-prog-txt')) $('#cat-prog-txt').innerHTML = `已掌握 <b>${learnedCnt}</b> / ${list.length} 局`;
+      document.querySelectorAll('[data-cfilt]').forEach(b => b.classList.toggle('on', b.dataset.cfilt === state.cfilt));
+
       const chips = $('#cat-vol-chips');
       const vols = getVols();
       if (chips) {
@@ -844,12 +1208,14 @@
       const matched = list.filter(m => {
         if (state.vol !== '全部' && (m.vol || '') !== state.vol) return false;
         if (state.group !== '全部' && (m.group || m.cat || '') !== state.group) return false;
+        if (state.cfilt === 'todo' && prog.learned[m.id]) return false;
+        if (state.cfilt === 'fav' && !prog.fav[m.id]) return false;
         if (!q) return true;
         const hay = `${m.name} ${m.sub || ''} ${m.group || ''} ${m.vol || ''} ${m.book || ''} ${m.page || ''} ${m.teach || ''}`.toLowerCase();
         return hay.includes(q);
       });
       if (!matched.length) {
-        box.innerHTML = '<div style="color:var(--mute);font-size:12.5px;padding:10px 0">未找到匹配的地形，试试搜“十六葬”“九变”“过峡”或页码如“p45”。</div>';
+        box.innerHTML = '<div style="color:var(--mute);font-size:12.5px;padding:10px 0">当前筛选下暂无地形，试试切换「全部」或清空关键词。</div>';
         return;
       }
       const bySec = new Map();
@@ -862,7 +1228,10 @@
       let html = '';
       bySec.forEach((items, sec) => {
         html += `<div class="cat-sec-h">${sec}（${items.length}）</div><div class="cat-grid">` +
-          items.map(m => `<button type="button" class="cat-item${m.id === curId ? ' on' : ''}" data-cid="${m.id}"><b>${m.name}</b><small>${m.page || ''} · ${m.sub || ''}</small></button>`).join('') +
+          items.map(m => {
+            const marks = (prog.learned[m.id] ? '<span class="mk-ok">✓</span>' : '') + (prog.fav[m.id] ? '<span class="mk-fav">★</span>' : '');
+            return `<button type="button" class="cat-item${m.id === curId ? ' on' : ''}" data-cid="${m.id}"><b>${m.name}</b><small>${m.page || ''} · ${m.sub || ''}</small>${marks ? `<span class="cat-marks">${marks}</span>` : ''}</button>`;
+          }).join('') +
           '</div>';
       });
       box.innerHTML = html;
@@ -890,6 +1259,9 @@
           state.vol = b.dataset.cvol;
           state.group = '全部';
           renderCatalog();
+        } else if (b.dataset.cfilt) {
+          state.cfilt = b.dataset.cfilt;
+          renderCatalog();
         } else if (b.dataset.grp) {
           state.group = b.dataset.grp;
           renderCatalog();
@@ -897,13 +1269,45 @@
           const m = list.find(x => x.id === b.dataset.cid);
           if (m) {
             loadModel(m);
-            if (window.innerWidth >= 900) openDrawer('teach');
-            else closeDrawers();
+            if (!state.quizMode) {
+              if (window.innerWidth >= 900) openDrawer('teach');
+              else closeDrawers();
+            }
           }
         } else if (b.id === 'btn-prev') {
           stepModel(-1);
         } else if (b.id === 'btn-next') {
           stepModel(1);
+        } else if (b.id === 'btn-contrast' || b.id === 'btn-teach-contrast') {
+          const pair = state.cur ? getContrastModel(state.cur.id) : null;
+          if (pair) loadModel(pair, { keepCam: true });
+        } else if (b.id === 'btn-learned') {
+          if (state.cur) {
+            if (prog.learned[state.cur.id]) delete prog.learned[state.cur.id];
+            else prog.learned[state.cur.id] = 1;
+            saveProg(); syncTeachMarks(); renderCatalog();
+          }
+        } else if (b.id === 'btn-fav') {
+          if (state.cur) {
+            if (prog.fav[state.cur.id]) delete prog.fav[state.cur.id];
+            else prog.fav[state.cur.id] = 1;
+            saveProg(); syncTeachMarks(); renderCatalog();
+          }
+        } else if (b.id === 'btn-rain') {
+          state.showRain = !state.showRain;
+          rebuildRain(); syncUI();
+        } else if (b.id === 'btn-quiz') {
+          if (state.quizMode) exitQuiz(); else startQuiz();
+        } else if (b.id === 'btn-quiz-exit') {
+          exitQuiz();
+        } else if (b.id === 'btn-quiz-reveal') {
+          revealQuizAnswer();
+        } else if (b.id === 'btn-quiz-retry') {
+          startQuiz();
+        } else if (b.id === 'btn-quiz-next') {
+          const pool = list.filter(x => !state.cur || x.id !== state.cur.id);
+          const pick = pool[(Math.random() * pool.length) | 0] || list[0];
+          if (pick) loadModel(pick);
         } else if (b.dataset.drawer) {
           const cur = $('#drawer-' + b.dataset.drawer);
           if (cur && cur.classList.contains('on')) closeDrawers(); else openDrawer(b.dataset.drawer);
@@ -916,13 +1320,23 @@
         } else if (b.id === 'btn-compass') {
           state.showCompass = !state.showCompass; updatePinAndCompass(); syncUI();
         } else if (b.id === 'btn-top') {
+          state.fpv = false;
           state.targetCam = { yaw: 0, pitch: 1.44, dist: 24, tx: 0, ty: 0.8, tz: 0 };
+          syncUI();
         } else if (b.id === 'btn-iso') {
+          state.fpv = false;
           state.targetCam = defaultCamFor(state.cur);
+          syncUI();
         } else if (b.id === 'btn-eye') {
-          const p = normToWorld(state.point[0], state.point[1], sampleH(state.point[0], state.point[1]));
-          const br = state.bearing * Math.PI / 180;
-          state.targetCam = { yaw: br + Math.PI, pitch: 0.18, dist: 9.5, tx: p.x + Math.sin(br) * 3.5, ty: p.y + 0.7, tz: p.z - Math.cos(br) * 3.5 };
+          state.fpv = !state.fpv;
+          if (state.fpv) {
+            state.fpvYaw = state.bearing * Math.PI / 180;
+            state.fpvPitch = 0.04;
+            closeDrawers();
+          } else {
+            state.targetCam = defaultCamFor(state.cur);
+          }
+          syncUI();
         } else if (b.id === 'btn-prof-cross') {
           const [x, y] = state.point;
           state.profilePts = [clamp(x - 0.58, -0.95, 0.95), y, clamp(x + 0.58, -0.95, 0.95), y];

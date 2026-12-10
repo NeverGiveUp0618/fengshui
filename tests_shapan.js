@@ -59,10 +59,11 @@ console.log('\n— 站点接入与缓存 —');
 const idxHtml = fs.readFileSync(D + 'index.html', 'utf8');
 const swJs = fs.readFileSync(D + 'sw.js', 'utf8');
 t('观山首页已挂接 shapan.html', () => /href="shapan\.html"/.test(idxHtml) ? true : '缺少入口');
-t('sw.js 已升至 v58 且缓存 three.min.js 与 terrain3d.js', () => {
+t('sw.js 已升至 v60 且缓存 three.min.js 与 terrain3d.js', () => {
   const m = swJs.match(/guanshan-v(\d+)/);
-  return m && +m[1] >= 58 && swJs.includes('three.min.js') && swJs.includes('terrain3d.js') ? true : 'sw 未更新';
+  return m && +m[1] >= 60 && swJs.includes('three.min.js') && swJs.includes('terrain3d.js') ? true : 'sw 未更新';
 });
+t('首页已引入 terrain3d.js 实现体系精讲双向直达 3D 地形', () => idxHtml.includes('data/terrain3d.js') ? true : 'index.html 未引入 terrain3d.js');
 
 console.log('\n— DOM 页面冒烟 —');
 const dom = new JSDOM(fs.readFileSync(D + 'shapan.html', 'utf8'), {
@@ -96,6 +97,28 @@ setTimeout(() => {
   t('选局目录支持关键词检索（盖粘）', () => d.querySelectorAll('#cat-list .cat-item').length >= 1 ? true : '检索异常');
   d.querySelector('[data-drawer="liqi"]').click();
   t('点击地盘理气打开理气对照抽屉', () => d.getElementById('drawer-liqi').classList.contains('on') ? true : '未打开');
+
+  // 新五项交互功能冒烟
+  d.getElementById('btn-quiz').click();
+  t('点「考·点穴」进入点穴实战模式并隐藏地标与脉线', () => d.getElementById('quiz-bar').classList.contains('on') && !d.getElementById('btn-labels').classList.contains('on') && !d.getElementById('btn-lines').classList.contains('on') ? true : '测验模式未生效');
+  d.getElementById('btn-quiz-reveal').click();
+  t('点「直接看答案」恢复地标与脉线并展示解析提示', () => d.getElementById('btn-labels').classList.contains('on') && d.getElementById('btn-lines').classList.contains('on') ? true : '未恢复答案');
+  d.getElementById('btn-quiz-exit').click();
+  t('退出点穴测验关闭悬浮条', () => !d.getElementById('quiz-bar').classList.contains('on') ? true : '未关闭');
+
+  d.getElementById('btn-rain').click();
+  t('点「雨·验水」激活下雨验水状态', () => d.getElementById('btn-rain').classList.contains('rain-on') ? true : '未激活');
+
+  d.getElementById('btn-eye').click();
+  t('点「立·环顾」进入立穴 360° 环顾模式并更新方位 HUD', () => d.getElementById('btn-eye').classList.contains('on') && /立穴环顾/.test(d.getElementById('hud-read').textContent) ? true : d.getElementById('hud-read').textContent);
+
+  const beforeName = d.getElementById('cur-name').textContent;
+  d.getElementById('btn-contrast').click();
+  t('点「吉凶/正反对照」一键切到对照局', () => d.getElementById('cur-name').textContent !== beforeName ? true : '未切换对照局');
+
+  d.getElementById('btn-learned').click();
+  d.getElementById('btn-fav').click();
+  t('点击「已学」与「收藏」实时更新状态与目录计数', () => /已掌握/.test(d.getElementById('btn-learned').textContent) && /已收藏/.test(d.getElementById('btn-fav').textContent) && /1/.test(d.getElementById('cat-prog-txt').textContent) ? true : '打卡状态未更新');
 
   console.log(`\n${fail ? '❌ ' + fail + ' 项未通过' : '✅ 全部 ' + pass + ' 项通过'}`);
   process.exit(fail ? 1 : 0);

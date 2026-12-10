@@ -167,6 +167,8 @@ function openLecture(code,no){const c=(typeof LECTURES!=='undefined')&&LECTURES.
     `<div class="lec-doc">${it.blocks.map(lecBlock).join('')}</div>`+
     /* 这节练一练：kq_sec.js 由 build_kq_links.js 生成，出处页码落在本节的知识点练习题 */
     ((typeof KQ_SECQ!=='undefined'&&it.n&&KQ_SECQ[it.n])?`<a class="lec-quiz" href="lianxi.html?sec=${it.n}">这节练一练 · ${KQ_SECQ[it.n].length} 题<i>›</i></a>`:'')+
+    /* 看本节 3D 地形：双向打通东灵 90 局 3D 地形馆 */
+    ((typeof TERRAIN3D!=='undefined'&&it.n)?(()=>{const ms=TERRAIN3D.filter(t=>t.lec===it.n);return ms.length?`<div class="lec-3d"><div class="lec-3d-h">本节对应 3D 地形（${ms.length} 局 · 点开可 360° 旋转看山势）</div><div class="lec-3d-list">${ms.map(t=>`<a href="shapan.html?id=${t.id}">${t.name}<i>›</i></a>`).join('')}</div></div>`:''})():'')+
     `<div class="tb-foot"><button class="tb-done${isRead?' done':''}" data-lec-done="${code}:${it.n||it.t}">${isRead?'✓ 已读完':'标记读完'}</button>`+
     `<div class="tb-nav">${prev?`<button data-lec="${code}:${prev.n||prev.t}">‹ ${prev.t}</button>`:'<span></span>'}${next?`<button data-lec="${code}:${next.n||next.t}">${next.t} ›</button>`:'<span></span>'}</div></div>`;
   toggleSheet('#textbook-sheet',true);const pn=document.querySelector('#textbook-sheet .sheet-panel');if(pn)pn.scrollTop=0}

@@ -45,15 +45,32 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 .pill{border:1px solid var(--line);background:var(--bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:var(--gold-hi);border-radius:18px;padding:6px 11px;font:600 12px inherit;text-decoration:none;cursor:pointer;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.3)}
 .nav-step{width:30px;height:30px;padding:0;display:grid;place-items:center;font-size:15px;line-height:1}
 
-/* 左上角极简海拔/坐向条 */
-.hud-read{position:fixed;left:10px;top:calc(52px + env(safe-area-inset-top));z-index:16;background:rgba(16,22,28,.68);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:3px 10px;font-size:11.5px;color:var(--ink2);pointer-events:none}
+/* 左上角极简海拔/坐向条 + 吉凶对照快捷胶囊 */
+.hud-stack{position:fixed;left:10px;top:calc(52px + env(safe-area-inset-top));z-index:16;display:flex;flex-direction:column;align-items:flex-start;gap:5px;pointer-events:none}
+.hud-read{background:rgba(16,22,28,.68);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:3px 10px;font-size:11.5px;color:var(--ink2)}
 .hud-read b{color:var(--gold-hi)}
+.contrast-pill{pointer-events:auto;display:none;align-items:center;gap:5px;border:1px solid rgba(216,184,119,.42);background:rgba(20,30,38,.82);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:var(--gold-hi);border-radius:14px;padding:4px 10px;font:600 11.5px var(--serif);cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.35)}
+.contrast-pill.on{display:inline-flex}
+.contrast-pill:active{transform:scale(.97)}
 
 /* 右侧竖排快捷控制 */
-.side-tools{position:fixed;right:10px;top:calc(52px + env(safe-area-inset-top));z-index:18;display:flex;flex-direction:column;gap:6px}
-.stool{width:40px;height:38px;border-radius:11px;border:1px solid var(--line);background:var(--bg);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:var(--ink);font:600 11px/1.1 var(--sans);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.side-tools{position:fixed;right:10px;top:calc(52px + env(safe-area-inset-top));z-index:18;display:flex;flex-direction:column;gap:5px}
+.stool{width:38px;height:35px;border-radius:10px;border:1px solid var(--line);background:var(--bg);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:var(--ink);font:600 11px/1.05 var(--sans);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;box-shadow:0 4px 12px rgba(0,0,0,.34)}
 .stool.on{background:var(--gold);color:#14171a;border-color:var(--gold)}
-.stool span{font-size:8.5px;opacity:.88}
+.stool.rain-on{background:#3c9ec4;color:#06131a;border-color:#6fd0f2}
+.stool.quiz-on{background:#c94d3b;color:#fff;border-color:#f07867}
+.stool span{font-size:8px;opacity:.9}
+
+/* 点穴实战悬浮栏 */
+.quiz-bar{position:fixed;left:10px;right:10px;bottom:calc(62px + env(safe-area-inset-bottom));z-index:21;max-width:480px;margin:0 auto;background:rgba(15,21,28,.93);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--gold);border-radius:15px;padding:10px 13px;box-shadow:0 10px 30px rgba(0,0,0,.6);display:none}
+.quiz-bar.on{display:block}
+.quiz-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.quiz-h b{font:600 13.5px var(--serif);color:var(--gold-hi)}
+.quiz-msg{font-size:12.5px;color:var(--ink2);line-height:1.55;margin:0}
+.quiz-msg.ok{color:var(--ok)}
+.quiz-msg.near{color:var(--gold-hi)}
+.quiz-msg.bad{color:var(--bad)}
+.quiz-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 
 /* 底部常驻极简坞（5个双字按钮，窄屏绝不溢出） */
 .dock{position:fixed;left:10px;right:10px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:20;display:flex;justify-content:center;pointer-events:none}
@@ -83,11 +100,21 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 .ctab.on{background:var(--gold-soft);color:var(--gold-hi);border-color:var(--gold)}
 .cat-sec-h{font:600 12px var(--serif);color:var(--gold);margin:10px 0 5px;padding-bottom:3px;border-bottom:1px solid rgba(216,184,119,.18)}
 .cat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-.cat-item{text-align:left;border:1px solid rgba(255,255,255,.11);background:rgba(255,255,255,.04);color:var(--ink);border-radius:10px;padding:7px 9px;cursor:pointer;display:flex;flex-direction:column;gap:2px}
+.cat-item{text-align:left;border:1px solid rgba(255,255,255,.11);background:rgba(255,255,255,.04);color:var(--ink);border-radius:10px;padding:7px 9px;cursor:pointer;display:flex;flex-direction:column;gap:2px;position:relative}
 .cat-item:hover{border-color:var(--gold)}
 .cat-item.on{border-color:var(--gold);background:var(--gold-soft)}
-.cat-item b{font:600 12.5px var(--serif);color:var(--gold-hi);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cat-item b{font:600 12.5px var(--serif);color:var(--gold-hi);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:24px}
 .cat-item small{font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cat-marks{position:absolute;top:6px;right:7px;display:flex;gap:3px;font-size:11px;line-height:1}
+.mk-ok{color:var(--ok)}
+.mk-fav{color:#f4c95d}
+.cat-prog{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;font-size:11.5px;color:var(--mute)}
+.cat-prog b{color:var(--ok)}
+.cat-fchips{display:flex;gap:4px}
+.teach-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+.tact{border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:var(--ink2);border-radius:13px;padding:4px 10px;font:600 11.5px var(--sans);cursor:pointer}
+.tact.ok{border-color:var(--ok);background:rgba(110,196,146,.18);color:var(--ok)}
+.tact.fav{border-color:#f4c95d;background:rgba(244,201,93,.18);color:#f4c95d}
 
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
 .chip{border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:var(--ink2);border-radius:14px;padding:4px 11px;font:12px inherit;cursor:pointer}
@@ -133,20 +160,40 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
   </div>
 </div>
 
-<div class="hud-read" id="hud-read">单指旋转 · 双指缩放 · 点山体测海拔</div>
+<div class="hud-stack">
+  <div class="hud-read" id="hud-read">单指旋转 · 双指缩放 · 点山体测海拔</div>
+  <button type="button" class="contrast-pill" id="btn-contrast"></button>
+</div>
 
 <div class="side-tools">
   <button type="button" class="stool on" id="btn-labels">标<span>地标</span></button>
   <button type="button" class="stool on" id="btn-lines">脉<span>脉线</span></button>
   <button type="button" class="stool" id="btn-compass">盘<span>罗盘</span></button>
+  <button type="button" class="stool" id="btn-rain">雨<span>验水</span></button>
+  <button type="button" class="stool" id="btn-quiz">考<span>点穴</span></button>
   <button type="button" class="stool" id="btn-top">俯<span>俯视</span></button>
   <button type="button" class="stool" id="btn-iso">斜<span>斜视</span></button>
-  <button type="button" class="stool" id="btn-eye">平<span>平视</span></button>
+  <button type="button" class="stool" id="btn-eye">立<span>环顾</span></button>
 </div>
+
+<!-- 悬浮：点穴实战测验 -->
+<section class="quiz-bar" id="quiz-bar">
+  <div class="quiz-h"><b id="quiz-title">点穴实战测验</b><button type="button" class="dx" id="btn-quiz-exit">×</button></div>
+  <p class="quiz-msg" id="quiz-msg"></p>
+  <div class="quiz-acts" id="quiz-acts"></div>
+</section>
 
 <!-- 抽屉：选局目录与检索 -->
 <section class="drawer" id="drawer-catalog">
   <div class="dh"><h3 id="cat-drawer-title">东灵两卷 3D 地形目录（90局）</h3><button type="button" class="dx" data-close>×</button></div>
+  <div class="cat-prog">
+    <span id="cat-prog-txt">已掌握 <b>0</b> / 90 局</span>
+    <div class="cat-fchips" id="cat-fchips">
+      <button type="button" class="chip on" data-cfilt="all">全部</button>
+      <button type="button" class="chip" data-cfilt="todo">未学</button>
+      <button type="button" class="chip" data-cfilt="fav">★收藏</button>
+    </div>
+  </div>
   <input type="search" class="search-box" id="cat-search" placeholder="搜局名、章节或页码（如：十六葬、过峡、九变、p45…）">
   <div class="vol-seg" id="cat-vol-chips"></div>
   <div class="grp-strip" id="cat-tabs"></div>
@@ -157,6 +204,11 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 <section class="drawer" id="drawer-teach">
   <div class="dh"><h3 id="teach-title">知识点解析</h3><button type="button" class="dx" data-close>×</button></div>
   <p class="teach-p" id="teach-p"></p>
+  <div class="teach-acts">
+    <button type="button" class="tact" id="btn-learned">✓ 标为已学</button>
+    <button type="button" class="tact" id="btn-fav">☆ 收藏</button>
+    <button type="button" class="tact" id="btn-teach-contrast" style="display:none"></button>
+  </div>
   <div class="teach-ft"><span id="teach-src"></span><a href="./" id="teach-lec">回看体系精讲原文 ›</a></div>
 </section>
 

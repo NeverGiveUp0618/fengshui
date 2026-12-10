@@ -99,6 +99,11 @@ button{font:inherit}.grain{position:fixed;inset:0;opacity:.18;pointer-events:non
 .tb-foot{margin-top:22px}
 .lec-quiz{display:flex;justify-content:space-between;align-items:center;margin-top:20px;padding:12px 14px;border:1px solid rgba(184,154,103,.45);border-radius:3px;color:#9a7b45;text-decoration:none;font-size:14px}
 .lec-quiz i{font-style:normal}
+.lec-3d{margin-top:12px;padding:11px 13px;border:1px solid rgba(110,196,146,.32);border-radius:4px;background:rgba(110,196,146,.06)}
+.lec-3d-h{font-size:12px;color:#7fb896;margin-bottom:8px;letter-spacing:.03em}
+.lec-3d-list{display:flex;flex-wrap:wrap;gap:6px}
+.lec-3d-list a{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border:1px solid rgba(184,154,103,.38);border-radius:14px;color:#d9c293;text-decoration:none;font-size:12.5px;background:rgba(255,255,255,.04)}
+.lec-3d-list a i{font-style:normal;opacity:.75}
 .tb-done{width:100%;padding:13px;border:0;border-radius:3px;background:#252c2e;color:#fff;font-size:13px}
 .tb-done.done{background:#718b7c}
 .tb-nav{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:9px}
