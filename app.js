@@ -101,7 +101,7 @@ const TYPE_META={
  huangquan:{cat:'理气水法',why:'黄泉针对的是特定坐向与来去水的忌讳组合，庚丁与坤互为黄泉，故称反复黄泉。它被专门刻在罗盘上，是因为犯之易有意外伤亡，属于要优先排查的凶格。',how:'测准坐向后，看朝向是哪个字，对照反复黄泉表定出黄泉方，再观察该方有没有来水、去水或道路正压在黄泉字上。',bad:'一见黄泉就断大凶，忽略杨公还有救贫黄泉；或把不同黄泉体系混用、脱离真实水路凭字面下断。'}
 };
 const REL_CAT=Object.fromEntries(Object.entries(TYPE_META).map(([k,v])=>[k,v.cat]));
-function toggleSheet(id,on){const el=$(id);el.classList.toggle('on',on);el.setAttribute('aria-hidden',on?'false':'true');document.body.style.overflow=on?'hidden':''}
+function toggleSheet(id,on,fromPop){const el=$(id);el.classList.toggle('on',on);el.setAttribute('aria-hidden',on?'false':'true');document.body.style.overflow=on?'hidden':'';if(on){if(!(history.state&&history.state.sheet))try{history.pushState({tab:curTab,sheet:id},'','#'+curTab)}catch(e){}}else if(!fromPop&&!document.querySelector('.sheet.on')&&history.state&&history.state.sheet){try{history.back()}catch(e){}}}
 const REFS={five:['五星辨形',[['木星','高直而上，顶部圆秀'],['火星','尖锐耸起，变化强烈'],['土星','方平厚重，形体稳定'],['金星','圆润饱满，收敛完整'],['水星','波曲连绵，流动多变']]],four:['四象定位',[['玄武','住宅后方，宜稳厚有靠'],['朱雀','住宅前方，宜明堂舒展'],['青龙','向外看左侧，宜环抱有情'],['白虎','向外看右侧，宜协调护卫']]],water:['水形吉凶',[['玉带','位于弯曲内侧，环抱兜收'],['反弓','位于弯曲外侧，动势外甩'],['聚水','曲折停聚、交汇有关栏'],['直泄','笔直快速、来去无收']]],check:['城市选宅六看',[['一看后靠','稳定完整，不可过近逼压'],['二看明堂','开阔有层次，不空散'],['三看龙虎','左右协调、环抱有情'],['四看道路','曲缓有收，避直冲反弓'],['五看风口','避天斩、穿堂、强风直灌'],['六看整体','整洁明亮，先外后内']]],mount24:['二十四山全图',[['北 · 壬子癸','坎卦，正北，子居中'],['东北 · 丑艮寅','艮卦，四维之一'],['东 · 甲卯乙','震卦，正东，卯居中'],['东南 · 辰巽巳','巽卦，四维之一'],['南 · 丙午丁','离卦，正南，午居中'],['西南 · 未坤申','坤卦，四维之一'],['西 · 庚酉辛','兑卦，正西，酉居中'],['西北 · 戌乾亥','乾卦，四维之一']]],huangquan:['反复黄泉对应表',[['甲山庚向 / 癸山丁向','黄泉方：坤'],['艮山坤向','黄泉方：庚、丁'],['乾山巽向','黄泉方：乙、丙'],['辛山乙向 / 壬山丙向','黄泉方：巽'],['巽山乾向','黄泉方：辛、壬'],['乙山辛向 / 丙山壬向','黄泉方：乾'],['庚山甲向 / 丁山癸向','黄泉方：艮'],['坤山艮向','黄泉方：甲、癸']]],jiesha:['二十四山劫煞',[['乙、壬','劫煞在申'],['酉、丁','劫煞在寅'],['子、癸','劫煞在巳'],['巳、午','劫煞在酉'],['卯、艮','劫煞在丁'],['乾','劫煞在卯'],['丙','劫煞在辛'],['甲','劫煞在丙'],['戌、辛','劫煞在丑'],['丑','劫煞在辰'],['寅、辰','劫煞在未'],['庚','劫煞在午'],['未、巽、申','劫煞在癸'],['坤、亥','劫煞在乙']]]};
 function openRef(id){const r=REFS[id];$('#ref-content').innerHTML=`<p class="lesson-kicker">QUICK REFERENCE</p><h2>${r[0]}</h2><div class="ref-list">${r[1].map(x=>`<div class="ref-row"><b>${x[0]}</b><p>${x[1]}</p></div>`).join('')}</div>`;toggleSheet('#ref-sheet',true)}
 let libraryCat='全部',libraryQuery='';
@@ -250,14 +250,14 @@ function showTab(name,push=true){
   document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+name));
   document.querySelectorAll('.tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.tab===name));
   const sub=$('#mast-sub');if(sub)sub.textContent=TABS[name];
-  if(push){history.pushState({tab:name},'','#'+name);window.scrollTo(0,0)}
+  if(push){try{history.replaceState({tab:name},'','#'+name)}catch(e){}window.scrollTo(0,0)}
 }
 document.body.addEventListener('click',e=>{
   const t=e.target.closest('[data-tab]');if(t){showTab(t.dataset.tab)}});
 window.addEventListener('popstate',e=>{
   const open=document.querySelector('.sheet.on');
-  if(open){toggleSheet('#'+open.id,false);history.pushState({tab:curTab},'','#'+curTab);return}
-  showTab((e.state&&e.state.tab)||location.hash.slice(1)||'today',false)});
+  if(open){toggleSheet('#'+open.id,false,true);return}
+  if(e.state&&e.state.tab)showTab(e.state.tab,false)});
 (function(){const t=location.hash.slice(1);
   /* #lec=B6：知识点练习里「看原文」跳过来，直接打开精讲那一节 */
   const lm=t.match(/^lec=([A-M])(\d+)$/);

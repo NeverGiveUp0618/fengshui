@@ -111,7 +111,7 @@ a{color:var(--gold);text-decoration:none}
     <button type="button" class="btn" id="btn-font" title="调节字号">Aa</button>
     <button type="button" class="btn" id="btn-theme" title="深色/宣纸切换">宣纸</button>
     <a class="btn" href="shapan.html">3D馆</a>
-    <a class="btn" href="./">观山</a>
+    <a class="btn" href="./" onclick="event.preventDefault();if(/\/fengshui\/(index\.html)?(\?.*)?(#.*)?$/.test(document.referrer)&&history.length>1)history.back();else location.replace('./')">观山</a>
   </div>
 </header>
 

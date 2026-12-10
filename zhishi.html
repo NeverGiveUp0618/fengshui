@@ -174,7 +174,7 @@ footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);color:v
 
 
 <div class="wrap">
-<a class="back" href="./">‹ 返回观山</a>
+<a class="back" href="./" onclick="event.preventDefault();if(/\/fengshui\/(index\.html)?(\?.*)?(#.*)?$/.test(document.referrer)&&history.length>1)history.back();else location.replace('./')">‹ 返回观山</a>
 <header>
   <p class="eyebrow">杨公风水 · 三僚一脉</p>
   <h1>风水知识点清单</h1>

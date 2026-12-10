@@ -146,7 +146,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dai)}
   <header class="mast">
     <div class="seal">观山</div>
     <div><h1>勘地本</h1><p id="sub">知识自查 · 出门实操 · 案例参数</p></div>
-    <a class="back" href="./">回观山</a>
+    <a class="back" href="./" onclick="event.preventDefault();if(/\/fengshui\/(index\.html)?(\?.*)?(#.*)?$/.test(document.referrer)&&history.length>1)history.back();else location.replace('./')">回观山</a>
   </header>
 
   <!-- 清：知识自查 -->

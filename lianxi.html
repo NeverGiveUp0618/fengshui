@@ -102,7 +102,7 @@ h2{font:600 15px var(--serif);letter-spacing:.08em;color:var(--gold);margin:20px
   <header>
     <div class="seal">练</div>
     <div><h1>知识点练习</h1><p id="sub">体系精讲 A–M · 断地用得上的规则</p></div>
-    <a href="./" id="back">返回</a>
+    <a href="./" id="back" onclick="event.preventDefault();if(/\/fengshui\/(index\.html)?(\?.*)?(#.*)?$/.test(document.referrer)&&history.length>1)history.back();else location.replace('./')">返回</a>
   </header>
 
   <section class="view on" id="v-home">
