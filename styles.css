@@ -177,12 +177,6 @@ button{font:inherit}.grain{position:fixed;inset:0;opacity:.18;pointer-events:non
   background:#efeade;color:#5b4a2e;font:13px/1 "PingFang SC",sans-serif}
 .klec i{font-style:normal;color:#a88958;font-size:15px}
 
-/* 折叠屏与大屏温和放大适配（约 +10%–14%，保持原布局结构不变） */
-body { font-size: 17px; line-height: 1.85; }
-p, li, .card-desc, .desc, .detail-body, .q-stem, .opt { font-size: 16px; line-height: 1.85; }
-.btn, button { font-size: 15px; }
-@media (min-width: 600px) {
-  body { font-size: 18px; }
-  main, .container, .wrap { padding-left: 24px; padding-right: 24px; }
-  p, li, .card-desc, .desc, .detail-body, .q-stem, .opt { font-size: 17px; }
-}
+/* 折叠屏与大屏明显放大适配（外屏 1.12x，折叠屏展开内屏 1.22x，保持原布局结构不变） */
+body { zoom: 1.12; }
+@media (min-width: 600px) { body { zoom: 1.22; } }
